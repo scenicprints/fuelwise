@@ -1,7 +1,11 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'github_sync.dart';
+import 'store.dart';
 import 'google_service.dart';
 import 'update_checker.dart';
 
@@ -283,12 +287,56 @@ class _CloudSectionState extends State<_CloudSection> {
                   ..._disconnected(context, sync)
                 else
                   ..._connected(context, sync),
+                const Divider(height: 28),
+                ..._upkeepHandoff(context),
               ],
             ),
           ),
         );
       },
     );
+  }
+
+  /// Hand the log to Upkeep without any of the cloud setup.
+  ///
+  /// Both apps sit on the same phone, so the shortest route between them is
+  /// the clipboard — no token, no expiry, no network. Upkeep reads exactly
+  /// the same JSON the cloud backup pushes, so there is nothing new to keep
+  /// in step.
+  List<Widget> _upkeepHandoff(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return [
+      Row(children: [
+        Icon(Icons.build_outlined, color: cs.primary),
+        const SizedBox(width: 10),
+        Text('Upkeep', style: Theme.of(context).textTheme.titleMedium),
+      ]),
+      const SizedBox(height: 8),
+      Text(
+        'Upkeep tracks maintenance and can use your fill-up mileage instead '
+        'of asking you for it. Copy the log here, then in Upkeep: '
+        'Settings → FuelWise → Paste FuelWise log.',
+        style: TextStyle(color: cs.outline, fontSize: 13),
+      ),
+      const SizedBox(height: 12),
+      FilledButton.tonalIcon(
+        onPressed: () => _copyForUpkeep(context),
+        icon: const Icon(Icons.copy_all_outlined, size: 18),
+        label: const Text('Copy log for Upkeep'),
+      ),
+    ];
+  }
+
+  Future<void> _copyForUpkeep(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final payload = json.encode(Store.instance.toStateJson());
+    await Clipboard.setData(ClipboardData(text: payload));
+    final fills = Store.instance.fillups.length;
+    if (!context.mounted) return;
+    messenger.showSnackBar(SnackBar(
+      content: Text('Copied $fills fill-ups. Open Upkeep → Settings '
+          '→ FuelWise → Paste.'),
+    ));
   }
 
   List<Widget> _disconnected(BuildContext context, SyncState sync) {
