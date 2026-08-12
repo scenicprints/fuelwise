@@ -51,6 +51,16 @@ jobs:
           done
           echo "--- manifest head ---"; head -n 14 "$M"
 
+      # Upkeep sits on the same phone and needs the odometer that's already
+      # entered here on every fill-up. It reads it straight out of the log
+      # through a ContentProvider, so nobody has to create an access token
+      # to link two apps six inches apart. The Kotlin lives in native/
+      # because android/ is regenerated from scratch above.
+      - name: Add the Upkeep ContentProvider
+        run: |
+          python3 native/install_provider.py android
+          grep -A4 "UpkeepProvider" android/app/src/main/AndroidManifest.xml
+
       - name: Get packages
         run: flutter pub get
 
