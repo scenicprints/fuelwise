@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'github_sync.dart';
+import 'roost_sync.dart';
 import 'store.dart';
 import 'google_service.dart';
 import 'update_checker.dart';
@@ -116,6 +117,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const _CloudSection(),
           const SizedBox(height: 16),
           const _GoogleSection(),
+          const SizedBox(height: 16),
+          const _RoostSection(),
           const SizedBox(height: 24),
           Text('Your data is signed and updated from GitHub Releases.',
               textAlign: TextAlign.center,
@@ -547,5 +550,74 @@ class _GoogleSectionState extends State<_GoogleSection> {
         );
       },
     );
+  }
+}
+
+/// Fill-ups mirrored into Roost's weekly spend log. There is nothing to set up
+/// here: the credentials are compiled in. It exists so a push that is failing
+/// says so, instead of a gas charge quietly never reaching the budget.
+class _RoostSection extends StatelessWidget {
+  const _RoostSection();
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return ListenableBuilder(
+      listenable: RoostSync.instance,
+      builder: (context, _) {
+        final r = RoostSync.instance;
+        final line = switch (r.status) {
+          RoostStatus.off => 'Not enabled in this build.',
+          RoostStatus.busy => 'Sending…',
+          RoostStatus.error =>
+            'Waiting to retry: ${r.message ?? 'no connection'}',
+          _ => r.lastPush == null
+              ? 'Every fill-up you log is added to this week as a Fuel charge.'
+              : 'Last sent ${_ago(r.lastPush!)}.',
+        };
+        return Card(
+          margin: EdgeInsets.zero,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(children: [
+                  Icon(Icons.savings_outlined, color: cs.primary),
+                  const SizedBox(width: 10),
+                  Text('Roost spending',
+                      style: Theme.of(context).textTheme.titleMedium),
+                  const Spacer(),
+                  if (r.pending > 0)
+                    Text('${r.pending} queued',
+                        style: TextStyle(color: cs.outline, fontSize: 12)),
+                ]),
+                const SizedBox(height: 10),
+                Text(line, style: TextStyle(color: cs.outline, fontSize: 13)),
+                if (r.status == RoostStatus.error) ...[
+                  const SizedBox(height: 10),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: OutlinedButton.icon(
+                      onPressed: () => RoostSync.instance.retry(),
+                      icon: const Icon(Icons.refresh, size: 18),
+                      label: const Text('Try now'),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  static String _ago(DateTime t) {
+    final d = DateTime.now().difference(t);
+    if (d.inMinutes < 1) return 'just now';
+    if (d.inHours < 1) return '${d.inMinutes}m ago';
+    if (d.inDays < 1) return '${d.inHours}h ago';
+    return '${d.inDays}d ago';
   }
 }

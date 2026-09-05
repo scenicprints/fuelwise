@@ -64,8 +64,19 @@ jobs:
       - name: Get packages
         run: flutter pub get
 
+      # ROOST_EMAIL / ROOST_PASSWORD are repo secrets. Without them the build
+      # still succeeds and the Roost bridge simply stays dormant.
       - name: Build release APK
-        run: flutter build apk --release
+        env:
+          ROOST_EMAIL: ${{ secrets.ROOST_EMAIL }}
+          ROOST_PASSWORD: ${{ secrets.ROOST_PASSWORD }}
+        run: |
+          flutter build apk --release \
+            --dart-define=ROOST_EMAIL="$ROOST_EMAIL" \
+            --dart-define=ROOST_PASSWORD="$ROOST_PASSWORD"
+          if [ -z "$ROOST_EMAIL" ]; then
+            echo "::warning::ROOST_EMAIL/ROOST_PASSWORD not set - fill-ups will not reach Roost."
+          fi
 
       # Sign with our own stable keystore (from repo secrets) so every release
       # shares a signature and Android accepts in-app updates between them.

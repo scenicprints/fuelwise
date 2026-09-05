@@ -31,3 +31,27 @@ generated during CI (see [.github/workflows/build.yml](.github/workflows/build.y
 
 Grab the latest `fuelwise.apk` from the [Releases](../../releases) page and open it
 on your Android phone (allow "install from this source" when prompted).
+
+## Roost bridge
+
+Every fill-up is also a spending event, and Roost (the money app) keeps a weekly
+tally the phone types by hand. `roost_sync.dart` writes the gas charge there so
+it is never typed twice: `Store.addFillUp/updateFillUp/deleteFillUp` call into
+`RoostSync`, which PATCHes `spend_log/fw_<fillUpId>` in Firestore over REST.
+
+- **The doc id is derived, never random.** A re-send overwrites its own row, an
+  edit updates it, a delete removes it. Nothing can duplicate.
+- **Only fill-ups logged from here on.** `_sent` holds the ids this app actually
+  pushed; editing a fill-up from before the bridge existed does nothing.
+- **Failures queue** in SharedPreferences and go out on the next app start. A
+  fill-up logged at a pump with no signal must not vanish from the budget.
+- Amount is `gallons x pricePerGallon`, category **Fuel**, note is the station
+  and gallons, and the row is tagged `source: fuelwise` so Roost's phone screen
+  marks where it came from.
+
+Credentials are compiled in from repo secrets **ROOST_EMAIL** and
+**ROOST_PASSWORD** (`--dart-define` in the build step). With no secrets set the
+build still succeeds, CI prints a warning, and the bridge stays dormant. The
+Firebase web API key is not a secret and is in the source; the Firestore rules,
+locked to one UID, are what protect the data. Note what that means: an APK built
+with those secrets can read and write everything in Roost, not only spend_log.

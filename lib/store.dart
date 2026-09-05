@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'models.dart';
+import 'roost_sync.dart';
 
 /// App state + local persistence. Phase 1 persists to SharedPreferences as a
 /// single JSON blob; a later phase layers GitHub sync on top of this same store.
@@ -156,6 +157,8 @@ class Store extends ChangeNotifier {
   void addFillUp(FillUp f) {
     fillups.add(f);
     _save();
+    // Gas is money spent, and Roost's weekly tally wants it the day it happens.
+    RoostSync.instance.onAdded(f);
     notifyListeners();
   }
 
@@ -163,12 +166,14 @@ class Store extends ChangeNotifier {
     final i = fillups.indexWhere((x) => x.id == f.id);
     if (i >= 0) fillups[i] = f;
     _save();
+    RoostSync.instance.onUpdated(f);
     notifyListeners();
   }
 
   void deleteFillUp(String id) {
     fillups.removeWhere((f) => f.id == id);
     _save();
+    RoostSync.instance.onDeleted(id);
     notifyListeners();
   }
 

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'roost_sync.dart';
 import 'store.dart';
 import 'models.dart';
 import 'log_view.dart';
@@ -18,6 +19,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Store.instance.load();
   await SyncState.instance.init();
+  await RoostSync.instance.init();
   await RouteService.instance.init();
   runApp(const FuelWiseApp());
 }
