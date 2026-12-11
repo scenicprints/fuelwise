@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'models.dart';
 import 'store.dart';
+import 'trip_mode.dart';
 import 'google_service.dart';
 
 class TripsView extends StatefulWidget {
@@ -77,6 +78,9 @@ class _TripsViewState extends State<TripsView> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
       children: [
+        const TripModeCard(),
+        ...tripLogSection(context),
+        const SizedBox(height: 12),
         _routeCard(context),
         const SizedBox(height: 12),
         Card(
@@ -132,7 +136,7 @@ class _TripsViewState extends State<TripsView> {
           ),
         if (saved.isNotEmpty) ...[
           const SizedBox(height: 16),
-          Text('Saved trips',
+          Text('Saved estimates',
               style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 8),
           for (final t in saved) _savedTile(context, t),

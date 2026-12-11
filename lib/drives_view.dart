@@ -163,7 +163,16 @@ class DrivesView extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 8),
       child: ListTile(
         onTap: () => _showDriveDetail(context, d),
-        title: Text('${fmtDate(d.start)} · ${d.miles.toStringAsFixed(1)} mi'),
+        title: Row(
+          children: [
+            Expanded(
+              child: Text(
+                  '${fmtDate(d.start)} · ${d.miles.toStringAsFixed(1)} mi'),
+            ),
+            if (d.tripId != null)
+              Icon(Icons.route, size: 15, color: cs.primary),
+          ],
+        ),
         subtitle: Text(
           '${d.cityMiles.toStringAsFixed(0)} city / ${d.highwayMiles.toStringAsFixed(0)} hwy · '
           '$mpgText$batt',

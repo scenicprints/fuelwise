@@ -110,6 +110,10 @@ class _FillCard extends StatelessWidget {
                           const SizedBox(width: 6),
                           _tag(context, 'partial'),
                         ],
+                        if (fill.tripId != null) ...[
+                          const SizedBox(width: 6),
+                          _tag(context, 'trip'),
+                        ],
                       ],
                     ),
                     const SizedBox(height: 2),
@@ -218,6 +222,7 @@ class _FillFormState extends State<_FillForm> {
       pricePerGallon: _parse(_price.text)!,
       station: _station.text.trim().isEmpty ? null : _station.text.trim(),
       partial: _partial,
+      tripId: e?.tripId,
     );
     if (e == null) {
       store.addFillUp(f);

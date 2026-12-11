@@ -44,6 +44,10 @@ class FillUp {
   bool partial;
   String? note;
 
+  /// Set when the fill-up was logged while Trip mode was on. The entry still
+  /// lives in the normal log — this only also counts it toward that trip.
+  String? tripId;
+
   FillUp({
     required this.id,
     required this.vehicleId,
@@ -54,6 +58,7 @@ class FillUp {
     this.station,
     this.partial = false,
     this.note,
+    this.tripId,
   });
 
   double get cost => gallons * pricePerGallon;
@@ -68,6 +73,7 @@ class FillUp {
         'station': station,
         'partial': partial,
         'note': note,
+        'tripId': tripId,
       };
 
   factory FillUp.fromJson(Map<String, dynamic> j) => FillUp(
@@ -80,6 +86,7 @@ class FillUp {
         station: j['station'] as String?,
         partial: (j['partial'] as bool?) ?? false,
         note: j['note'] as String?,
+        tripId: j['tripId'] as String?,
       );
 }
 
@@ -201,6 +208,15 @@ const _months = [
 
 String fmtDate(DateTime d) => '${_months[d.month - 1]} ${d.day}, ${d.year}';
 
+String fmtTime(DateTime d) {
+  final h = d.hour % 12 == 0 ? 12 : d.hour % 12;
+  final ap = d.hour < 12 ? 'AM' : 'PM';
+  return '$h:${d.minute.toString().padLeft(2, '0')} $ap';
+}
+
+/// "Dec 11, 2026 · 4:05 PM"
+String fmtDateTime(DateTime d) => '${fmtDate(d)} · ${fmtTime(d)}';
+
 String money(num v) => '\$${v.toStringAsFixed(2)}';
 
 String mpg1(num? v) => v == null ? '–' : v.toStringAsFixed(1);
@@ -295,6 +311,9 @@ class Drive {
   double? endLon;
   List<List<double>> route; // downsampled GPS path: [[lat,lon], ...]
 
+  /// Set when the drive was logged while Trip mode was on (see [TripLog]).
+  String? tripId;
+
   Drive({
     required this.id,
     required this.vehicleId,
@@ -311,6 +330,7 @@ class Drive {
     this.endLat,
     this.endLon,
     this.route = const [],
+    this.tripId,
   });
 
   double get miles => cityMiles + highwayMiles;
@@ -349,6 +369,7 @@ class Drive {
         'endLat': endLat,
         'endLon': endLon,
         'route': route,
+        'tripId': tripId,
       };
 
   factory Drive.fromJson(Map<String, dynamic> j) => Drive(
@@ -370,6 +391,7 @@ class Drive {
             .map((p) =>
                 (p as List).map((n) => (n as num).toDouble()).toList())
             .toList(),
+        tripId: j['tripId'] as String?,
       );
 }
 
@@ -426,5 +448,225 @@ DriveStats computeDriveStats(List<Drive> drives) {
     overallMpg: totGal > 0.01 ? totMi / totGal : null,
     count: drives.length,
     mpgSeries: series,
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Trip mode
+// ---------------------------------------------------------------------------
+
+/// A recorded trip. Trip mode is a switch, not a separate log: while a
+/// [TripLog] is active every new fill-up and every auto-logged drive is written
+/// to the normal log exactly as before *and* stamped with this trip's id. The
+/// trip is therefore a view over real entries — deleting a trip never deletes
+/// the fill-ups and drives it contained.
+class TripLog {
+  final String id;
+  String label;
+  String vehicleId;
+  DateTime start;
+
+  /// null while the trip is still running.
+  DateTime? end;
+
+  /// Optional odometer readings. When both are present they give the trip's
+  /// exact distance, which beats integrating OBD speed.
+  double? startOdometer;
+  double? endOdometer;
+  String? note;
+
+  TripLog({
+    required this.id,
+    required this.label,
+    required this.vehicleId,
+    required this.start,
+    this.end,
+    this.startOdometer,
+    this.endOdometer,
+    this.note,
+  });
+
+  bool get active => end == null;
+
+  Duration get elapsed => (end ?? DateTime.now()).difference(start);
+
+  double get elapsedHours {
+    final s = elapsed.inSeconds;
+    return s > 0 ? s / 3600.0 : 0.0;
+  }
+
+  /// Miles from the odometer, when both ends were entered.
+  double? get odometerMiles {
+    final a = startOdometer, b = endOdometer;
+    if (a == null || b == null) return null;
+    final d = b - a;
+    return d > 0 ? d : null;
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'label': label,
+        'vehicleId': vehicleId,
+        'start': start.toIso8601String(),
+        'end': end?.toIso8601String(),
+        'startOdometer': startOdometer,
+        'endOdometer': endOdometer,
+        'note': note,
+      };
+
+  factory TripLog.fromJson(Map<String, dynamic> j) => TripLog(
+        id: j['id'] as String,
+        label: (j['label'] as String?) ?? 'Trip',
+        vehicleId: j['vehicleId'] as String,
+        start: DateTime.parse(j['start'] as String),
+        end: DateTime.tryParse(j['end'] as String? ?? ''),
+        startOdometer: (j['startOdometer'] as num?)?.toDouble(),
+        endOdometer: (j['endOdometer'] as num?)?.toDouble(),
+        note: j['note'] as String?,
+      );
+}
+
+/// Everything worth showing when Trip mode is switched off.
+class TripStats {
+  final TripLog trip;
+  final List<Drive> drives;
+  final List<FillUp> fills;
+
+  // --- from the auto-logged drives (OBD) ---
+  final double driveMiles;
+  final double cityMiles;
+  final double highwayMiles;
+  final double gallonsBurned;
+  final double? driveMpg;
+  final double? cityMpg;
+  final double? highwayMpg;
+  final double movingHours;
+  final double? avgMovingMph;
+  final double? bestDriveMpg;
+  final double longestDriveMiles;
+  final double? minBattery;
+  final double? maxBattery;
+
+  // --- from the fill-ups ---
+  final double fillGallons;
+  final double fuelSpend;
+  final double? avgPricePerGallon;
+
+  // --- combined ---
+  /// Best distance available: odometer if both readings were entered,
+  /// otherwise the distance integrated from the drives.
+  final double? miles;
+  final bool milesFromOdometer;
+
+  /// Trip miles per gallon actually pumped. Only honest when the tank was in a
+  /// comparable state at both ends, so it is labelled as a pump figure.
+  final double? pumpMpg;
+  final double? costPerMile;
+
+  const TripStats({
+    required this.trip,
+    required this.drives,
+    required this.fills,
+    required this.driveMiles,
+    required this.cityMiles,
+    required this.highwayMiles,
+    required this.gallonsBurned,
+    required this.driveMpg,
+    required this.cityMpg,
+    required this.highwayMpg,
+    required this.movingHours,
+    required this.avgMovingMph,
+    required this.bestDriveMpg,
+    required this.longestDriveMiles,
+    required this.minBattery,
+    required this.maxBattery,
+    required this.fillGallons,
+    required this.fuelSpend,
+    required this.avgPricePerGallon,
+    required this.miles,
+    required this.milesFromOdometer,
+    required this.pumpMpg,
+    required this.costPerMile,
+  });
+
+  int get driveCount => drives.length;
+  int get fillCount => fills.length;
+  double get elapsedHours => trip.elapsedHours;
+  double get stoppedHours {
+    final h = elapsedHours - movingHours;
+    return h > 0 ? h : 0.0;
+  }
+
+  /// True when there is nothing at all to report.
+  bool get isEmpty => drives.isEmpty && fills.isEmpty && miles == null;
+}
+
+/// Gathers a trip's numbers out of the normal log, by tripId.
+TripStats computeTripStats(
+  TripLog trip,
+  List<Drive> allDrives,
+  List<FillUp> allFills,
+) {
+  final drives = allDrives.where((d) => d.tripId == trip.id).toList()
+    ..sort((a, b) => a.start.compareTo(b.start));
+  final fills = allFills.where((f) => f.tripId == trip.id).toList()
+    ..sort((a, b) => a.date.compareTo(b.date));
+
+  double cityMi = 0, hwyMi = 0, cityGal = 0, hwyGal = 0, movingMin = 0;
+  double longest = 0;
+  double? best, minBatt, maxBatt;
+  for (final d in drives) {
+    cityMi += d.cityMiles;
+    hwyMi += d.highwayMiles;
+    cityGal += d.cityGallons;
+    hwyGal += d.highwayGallons;
+    movingMin += d.minutes;
+    if (d.miles > longest) longest = d.miles;
+    final m = d.mpg;
+    if (m != null && (best == null || m > best)) best = m;
+    final lo = d.minBattery, hi = d.maxBattery;
+    if (lo != null && (minBatt == null || lo < minBatt)) minBatt = lo;
+    if (hi != null && (maxBatt == null || hi > maxBatt)) maxBatt = hi;
+  }
+
+  final driveMiles = cityMi + hwyMi;
+  final gallonsBurned = cityGal + hwyGal;
+  final movingHours = movingMin / 60.0;
+
+  double fillGal = 0, spend = 0;
+  for (final f in fills) {
+    fillGal += f.gallons;
+    spend += f.cost;
+  }
+
+  final odoMiles = trip.odometerMiles;
+  final double? miles =
+      odoMiles ?? (driveMiles > 0.05 ? driveMiles : null);
+
+  return TripStats(
+    trip: trip,
+    drives: drives,
+    fills: fills,
+    driveMiles: driveMiles,
+    cityMiles: cityMi,
+    highwayMiles: hwyMi,
+    gallonsBurned: gallonsBurned,
+    driveMpg: gallonsBurned > 0.01 ? driveMiles / gallonsBurned : null,
+    cityMpg: cityGal > 0.01 ? cityMi / cityGal : null,
+    highwayMpg: hwyGal > 0.01 ? hwyMi / hwyGal : null,
+    movingHours: movingHours,
+    avgMovingMph:
+        movingHours > 0.01 && driveMiles > 0 ? driveMiles / movingHours : null,
+    bestDriveMpg: best,
+    longestDriveMiles: longest,
+    minBattery: minBatt,
+    maxBattery: maxBatt,
+    fillGallons: fillGal,
+    fuelSpend: spend,
+    avgPricePerGallon: fillGal > 0.01 ? spend / fillGal : null,
+    miles: miles,
+    milesFromOdometer: odoMiles != null,
+    pumpMpg: (miles != null && fillGal > 0.01) ? miles / fillGal : null,
+    costPerMile: (miles != null && miles > 0 && spend > 0) ? spend / miles : null,
   );
 }

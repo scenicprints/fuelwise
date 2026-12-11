@@ -6,6 +6,7 @@ import 'models.dart';
 import 'log_view.dart';
 import 'dashboard_view.dart';
 import 'trips_view.dart';
+import 'trip_mode.dart';
 import 'stations_view.dart';
 import 'drives_view.dart';
 import 'settings_view.dart';
@@ -97,6 +98,17 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             titleSpacing: 12,
             title: const _VehicleSwitcher(),
             actions: [
+              // A trip in progress has to be visible from every tab.
+              if (store.tripModeOn)
+                Padding(
+                  padding: const EdgeInsets.only(right: 4),
+                  child: ActionChip(
+                    avatar: const Icon(Icons.route, size: 16),
+                    label: const Text('Trip'),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => setState(() => _index = 2),
+                  ),
+                ),
               IconButton(
                 tooltip: 'Live data (OBD)',
                 icon: const Icon(Icons.bluetooth),
@@ -135,24 +147,28 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           bottomNavigationBar: NavigationBar(
             selectedIndex: _index,
             onDestinationSelected: (i) => setState(() => _index = i),
-            destinations: const [
-              NavigationDestination(
+            destinations: [
+              const NavigationDestination(
                   icon: Icon(Icons.dashboard_outlined),
                   selectedIcon: Icon(Icons.dashboard),
                   label: 'Dashboard'),
-              NavigationDestination(
+              const NavigationDestination(
                   icon: Icon(Icons.local_gas_station_outlined),
                   selectedIcon: Icon(Icons.local_gas_station),
                   label: 'Log'),
               NavigationDestination(
-                  icon: Icon(Icons.map_outlined),
-                  selectedIcon: Icon(Icons.map),
+                  icon: store.tripModeOn
+                      ? const Badge(child: Icon(Icons.map_outlined))
+                      : const Icon(Icons.map_outlined),
+                  selectedIcon: store.tripModeOn
+                      ? const Badge(child: Icon(Icons.map))
+                      : const Icon(Icons.map),
                   label: 'Trips'),
-              NavigationDestination(
+              const NavigationDestination(
                   icon: Icon(Icons.sell_outlined),
                   selectedIcon: Icon(Icons.sell),
                   label: 'Stations'),
-              NavigationDestination(
+              const NavigationDestination(
                   icon: Icon(Icons.insights_outlined),
                   selectedIcon: Icon(Icons.insights),
                   label: 'Drives'),
