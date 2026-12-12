@@ -32,6 +32,38 @@ generated during CI (see [.github/workflows/build.yml](.github/workflows/build.y
 Grab the latest `fuelwise.apk` from the [Releases](../../releases) page and open it
 on your Android phone (allow "install from this source" when prompted).
 
+## The look
+
+Dark, instrument-panel UI — "night drive". One accent ramp (mint → sky) carries
+efficiency, amber carries money, rose carries trouble, and nothing else gets a
+colour. Numbers are the interface: large, tight and tabular, so a column of
+figures lines up and a glance from the driver's seat lands on the number rather
+than the chrome.
+
+- `lib/ui/theme.dart` is the whole palette, type scale and `ThemeData`.
+  It deliberately sets only component themes whose class names already end in
+  `...Data`, so a Flutter rename of `CardTheme`/`DialogTheme` and friends can't
+  break the build; everything else is styled at the widget.
+- `lib/ui/widgets.dart` is the kit every screen is built from: `GlassCard`,
+  `StatTile`, `GaugeRing` (the 240° sweep on the dashboard), `AreaChart`,
+  `SplitBar`, `FwNavBar`, `EmptyState`, `fwSheet`, `fwConfirm`.
+- The app is dark-only on purpose. It gets used at night, in a car, and one
+  palette done properly beats two done half-way.
+
+## App icon
+
+A fuel drop with a speedometer punched out of its bulb. `tools/make_icon.py`
+draws it with Pillow and writes **both** the in-app images (`assets/icon/`) and
+the full Android resource tree (`android-res/`) — legacy mipmaps, an adaptive
+foreground inside the 66% safe zone, and a monochrome layer for Android 13
+themed icons. The files are committed, and `native/install_provider.py` copies
+`android-res/` over the regenerated `android/app/src/main/res/` during CI — the
+same script that installs the Upkeep provider, since `android/` is rebuilt from
+scratch on every run. No launcher-icon plugin in the build: the mark in the repo
+is exactly the mark on the phone.
+
+Re-render it with `python tools/make_icon.py` from the repo root.
+
 ## Trip mode
 
 One switch on the **Trips** tab wraps a stretch of driving. While it is on,
@@ -55,6 +87,15 @@ a separate copy:
   from the OBD-logged drives. The summary says which figure it used.
 - **A drive still in progress is banked** into the trip before it closes, and
   a trip in progress shows a chip in the app bar from every tab.
+
+## Where you filled up
+
+Every fill-up can carry a location: **Grab my location** on the logging sheet
+asks for a fix, stores `lat`/`lon`/`locAccuracy` on the `FillUp`, and shows a
+*Pinned* tag in the log. Nothing reads it yet — the map comes later — so the
+capture is built to never get in the way: it times out after 12 seconds, a
+refusal or a dead fix is a one-line message rather than an error, and the
+fill-up saves fine without it.
 
 ## Roost bridge
 

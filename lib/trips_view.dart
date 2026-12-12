@@ -7,7 +7,11 @@ import 'models.dart';
 import 'store.dart';
 import 'trip_mode.dart';
 import 'google_service.dart';
+import 'ui/theme.dart';
+import 'ui/widgets.dart';
 
+/// Two jobs on one tab: recording the trip you're on (Trip mode), and costing
+/// out the one you're thinking about (the planner).
 class TripsView extends StatefulWidget {
   const TripsView({super.key});
 
@@ -75,144 +79,120 @@ class _TripsViewState extends State<TripsView> {
     final trip = _currentTrip();
     final saved = store.savedTrips;
 
+    var i = 0;
     return ListView(
-      padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
+      padding: Fw.pagePad,
       children: [
-        const TripModeCard(),
+        Stagger(index: i++, child: const TripModeCard()),
         ...tripLogSection(context),
-        const SizedBox(height: 12),
-        _routeCard(context),
-        const SizedBox(height: 12),
-        Card(
-          margin: EdgeInsets.zero,
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Plan a road trip',
-                    style: Theme.of(context).textTheme.titleMedium),
-                const SizedBox(height: 4),
-                Text('Prefilled from your log — change anything.',
-                    style: TextStyle(
-                        color: Theme.of(context).colorScheme.outline,
-                        fontSize: 13)),
-                const SizedBox(height: 14),
-                _field(_distance, 'Trip distance', 'mi'),
-                const SizedBox(height: 12),
-                Row(children: [
-                  Expanded(child: _field(_mpg, 'Efficiency', 'mpg')),
-                  const SizedBox(width: 12),
-                  Expanded(child: _field(_price, 'Fuel price', '\$/gal')),
-                ]),
-                const SizedBox(height: 6),
-                Text(
-                  'MPG & price are pre-filled from your logged fill-ups — edit if needed.',
-                  style: TextStyle(
-                      color: Theme.of(context).colorScheme.outline,
-                      fontSize: 12),
-                ),
-                const SizedBox(height: 12),
-                Row(children: [
-                  Expanded(child: _field(_speed, 'Avg speed', 'mph')),
-                  const SizedBox(width: 12),
-                  Expanded(child: _field(_tank, 'Tank size', 'gal')),
-                ]),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
-        if (hasDistance) _resultCard(context, trip),
-        if (hasDistance) const SizedBox(height: 8),
-        if (hasDistance)
+        const SectionHeader('Plan ahead',
+            caption: 'Costed with your own numbers'),
+        Stagger(index: i++, child: _routeCard(context)),
+        const SizedBox(height: Fw.gap),
+        Stagger(index: i++, child: _plannerCard(context)),
+        if (hasDistance) ...[
+          const SizedBox(height: Fw.gap),
+          _estimateCard(context, trip),
+          const SizedBox(height: 12),
           Align(
             alignment: Alignment.centerRight,
-            child: FilledButton.tonalIcon(
+            child: GradientButton(
+              label: 'Save estimate',
+              icon: Icons.bookmark_add_outlined,
+              expand: false,
+              gradient: const LinearGradient(colors: [Fw.cyan, Fw.sky]),
               onPressed: () => _saveTrip(context),
-              icon: const Icon(Icons.bookmark_add_outlined),
-              label: const Text('Save trip'),
             ),
           ),
+        ],
         if (saved.isNotEmpty) ...[
-          const SizedBox(height: 16),
-          Text('Saved estimates',
-              style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 8),
-          for (final t in saved) _savedTile(context, t),
+          const SectionHeader('Saved estimates'),
+          for (final t in saved)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: _savedTile(context, t),
+            ),
         ],
       ],
     );
   }
 
+  // ---- route lookup ---------------------------------------------------------
+
   Widget _routeCard(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(children: [
-              Icon(Icons.route, color: cs.primary),
-              const SizedBox(width: 10),
-              Text('Look up a route',
-                  style: Theme.of(context).textTheme.titleMedium),
-            ]),
-            const SizedBox(height: 6),
-            Text(
-              'Type two places — free OpenStreetMap routing, no key needed.',
-              style: TextStyle(color: cs.outline, fontSize: 13),
-            ),
-            const SizedBox(height: 10),
-            ...[
-              _PlaceField(
-                  controller: _from, label: 'From', icon: Icons.my_location),
-              const SizedBox(height: 8),
-              _PlaceField(
-                  controller: _to, label: 'To', icon: Icons.place_outlined),
-              if (_from.text.trim().isNotEmpty &&
-                  _to.text.trim().isNotEmpty) ...[
-                const SizedBox(height: 4),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton.icon(
-                    onPressed: _openInMaps,
-                    icon: const Icon(Icons.map, size: 18),
-                    label: const Text('Open in Google Maps'),
-                  ),
-                ),
-              ],
-              const SizedBox(height: 6),
-              FilledButton.tonalIcon(
-                onPressed: _routeLoading ? null : _lookupRoute,
-                icon: _routeLoading
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Icon(Icons.search),
-                label: Text(_routeLoading ? 'Finding routes…' : 'Find routes'),
+    return GlassCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(children: [
+            const GlowIcon(Icons.alt_route, colour: Fw.sky),
+            const SizedBox(width: 14),
+            const Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Look up a route', style: Fw.title),
+                  SizedBox(height: 2),
+                  Text('Free OpenStreetMap routing, no key needed',
+                      style: Fw.small),
+                ],
               ),
-              if (_routeError != null) ...[
-                const SizedBox(height: 8),
-                Text(_routeError!,
-                    style: TextStyle(color: cs.error, fontSize: 12)),
-              ],
-              if (_routes != null && _routes!.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                ..._routeResults(context),
-              ],
+            ),
+          ]),
+          const SizedBox(height: 16),
+          _PlaceField(
+              controller: _from, label: 'From', icon: Icons.my_location),
+          const SizedBox(height: 10),
+          _PlaceField(
+              controller: _to, label: 'To', icon: Icons.place_outlined),
+          const SizedBox(height: 14),
+          Row(children: [
+            Expanded(
+              child: GradientButton(
+                label: _routeLoading ? 'Finding routes…' : 'Find routes',
+                icon: Icons.search,
+                busy: _routeLoading,
+                gradient: const LinearGradient(colors: [Fw.cyan, Fw.sky]),
+                onPressed: _routeLoading ? null : _lookupRoute,
+              ),
+            ),
+            if (_from.text.trim().isNotEmpty && _to.text.trim().isNotEmpty) ...[
+              const SizedBox(width: 10),
+              IconButton(
+                tooltip: 'Open in Google Maps',
+                onPressed: _openInMaps,
+                icon: const Icon(Icons.map_outlined),
+                style: IconButton.styleFrom(
+                  backgroundColor: Fw.glass,
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(Fw.radiusSm),
+                      side: const BorderSide(color: Fw.hairline)),
+                  minimumSize: const Size(50, 50),
+                ),
+              ),
             ],
+          ]),
+          if (_routeError != null) ...[
+            const SizedBox(height: 12),
+            Row(children: [
+              const Icon(Icons.info_outline, size: 15, color: Fw.amber),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Text(_routeError!,
+                    style: const TextStyle(color: Fw.amber, fontSize: 12.5)),
+              ),
+            ]),
           ],
-        ),
+          if (_routes != null && _routes!.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            ..._routeResults(context),
+          ],
+        ],
       ),
     );
   }
 
   List<Widget> _routeResults(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     final routes = _routes!;
     final mpg = _p(_mpg), price = _p(_price);
     double fuelCost(RouteOption r) => mpg > 0 ? (r.miles / mpg) * price : 0;
@@ -222,11 +202,12 @@ class _TripsViewState extends State<TripsView> {
     return [
       for (final r in routes)
         Container(
-          margin: const EdgeInsets.only(bottom: 8),
-          padding: const EdgeInsets.all(12),
+          margin: const EdgeInsets.only(bottom: 10),
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
           decoration: BoxDecoration(
-            border: Border.all(color: cs.outlineVariant),
-            borderRadius: BorderRadius.circular(12),
+            color: Fw.glass,
+            border: Border.all(color: Fw.hairline),
+            borderRadius: BorderRadius.circular(18),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -235,21 +216,21 @@ class _TripsViewState extends State<TripsView> {
                 Expanded(
                   child: Text('via ${r.summary}',
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontWeight: FontWeight.w600)),
+                      style: const TextStyle(
+                          fontWeight: FontWeight.w700, fontSize: 14.5)),
                 ),
                 if (identical(r, fastest))
-                  _badge(context, 'Fastest', cs.tertiaryContainer,
-                      cs.onTertiaryContainer),
+                  const FwPill('Fastest', colour: Fw.violet),
                 if (identical(r, cheapest)) ...[
-                  const SizedBox(width: 4),
-                  _badge(context, 'Cheapest', cs.primary, cs.onPrimary),
+                  const SizedBox(width: 5),
+                  const FwPill('Cheapest', colour: Fw.mint),
                 ],
               ]),
-              const SizedBox(height: 4),
+              const SizedBox(height: 7),
               Text(
-                '${r.miles.toStringAsFixed(0)} mi · ${duration(r.minutes / 60)} · '
-                '~${money(fuelCost(r))} fuel',
-                style: TextStyle(color: cs.outline, fontSize: 13),
+                '${r.miles.toStringAsFixed(0)} mi · ${duration(r.minutes / 60)} '
+                '· about ${money(fuelCost(r))} of fuel',
+                style: Fw.small,
               ),
               Align(
                 alignment: Alignment.centerRight,
@@ -266,16 +247,6 @@ class _TripsViewState extends State<TripsView> {
         ),
     ];
   }
-
-  Widget _badge(BuildContext context, String text, Color bg, Color fg) =>
-      Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-        decoration:
-            BoxDecoration(color: bg, borderRadius: BorderRadius.circular(8)),
-        child: Text(text,
-            style: TextStyle(
-                color: fg, fontSize: 11, fontWeight: FontWeight.w600)),
-      );
 
   Future<void> _lookupRoute() async {
     final from = _from.text.trim(), to = _to.text.trim();
@@ -318,27 +289,76 @@ class _TripsViewState extends State<TripsView> {
     await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
   }
 
-  Widget _field(TextEditingController c, String label, String suffix) {
-    return TextField(
-      controller: c,
-      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-      decoration: InputDecoration(
-        labelText: label,
-        suffixText: suffix,
-        border: const OutlineInputBorder(),
-        isDense: true,
+  // ---- planner --------------------------------------------------------------
+
+  Widget _plannerCard(BuildContext context) {
+    return GlassCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(children: [
+            const GlowIcon(Icons.calculate_outlined),
+            const SizedBox(width: 14),
+            const Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('What will it cost?', style: Fw.title),
+                  SizedBox(height: 2),
+                  Text('Pre-filled from your own log — change anything',
+                      style: Fw.small),
+                ],
+              ),
+            ),
+          ]),
+          const SizedBox(height: 16),
+          _field(_distance, 'Trip distance', 'mi', icon: Icons.straighten),
+          const SizedBox(height: 11),
+          Row(children: [
+            Expanded(
+                child: _field(_mpg, 'Efficiency', 'mpg', icon: Icons.speed)),
+            const SizedBox(width: 11),
+            Expanded(
+                child: _field(_price, 'Fuel price', '\$/gal',
+                    icon: Icons.attach_money)),
+          ]),
+          const SizedBox(height: 11),
+          Row(children: [
+            Expanded(
+                child: _field(_speed, 'Avg speed', 'mph',
+                    icon: Icons.schedule)),
+            const SizedBox(width: 11),
+            Expanded(
+                child: _field(_tank, 'Tank size', 'gal',
+                    icon: Icons.local_gas_station_outlined)),
+          ]),
+        ],
       ),
     );
   }
 
-  Widget _resultCard(BuildContext context, Trip t) {
-    final cs = Theme.of(context).colorScheme;
+  Widget _field(TextEditingController c, String label, String suffix,
+      {IconData? icon}) {
+    return TextField(
+      controller: c,
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      style: const TextStyle(
+          fontSize: 16, fontWeight: FontWeight.w700, color: Fw.text),
+      decoration: InputDecoration(
+        labelText: label,
+        suffixText: suffix,
+        prefixIcon: icon == null ? null : Icon(icon, size: 19),
+      ),
+    );
+  }
+
+  Widget _estimateCard(BuildContext context, Trip t) {
     Widget tile(String label, String value, String unit) => Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(label, style: TextStyle(color: cs.outline, fontSize: 12)),
-              const SizedBox(height: 4),
+              Text(label.toUpperCase(), style: Fw.label),
+              const SizedBox(height: 8),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.baseline,
                 textBaseline: TextBaseline.alphabetic,
@@ -346,13 +366,12 @@ class _TripsViewState extends State<TripsView> {
                   Flexible(
                     child: Text(value,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                            fontSize: 22, fontWeight: FontWeight.bold)),
+                        style: Fw.display(26)),
                   ),
                   if (unit.isNotEmpty) ...[
-                    const SizedBox(width: 3),
+                    const SizedBox(width: 4),
                     Text(unit,
-                        style: TextStyle(color: cs.outline, fontSize: 12)),
+                        style: const TextStyle(color: Fw.faint, fontSize: 12)),
                   ],
                 ],
               ),
@@ -360,50 +379,68 @@ class _TripsViewState extends State<TripsView> {
           ),
         );
 
-    return Card(
-      margin: EdgeInsets.zero,
-      color: cs.primaryContainer,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Estimate',
-                style: TextStyle(
-                    color: cs.onPrimaryContainer,
-                    fontWeight: FontWeight.w600)),
-            const SizedBox(height: 12),
-            Row(children: [
-              tile('Fuel needed', num1(t.gallons), 'gal'),
-              tile('Fuel cost', money(t.fuelCost), ''),
-            ]),
-            const SizedBox(height: 16),
-            Row(children: [
-              tile('Drive time', duration(t.hours), ''),
-              tile('Fuel stops', '${t.stops}',
-                  t.tankGallons == null ? '(set tank)' : ''),
-            ]),
-          ],
-        ),
+    return GlassCard(
+      glow: Fw.cyan,
+      gradient: Fw.sheet,
+      padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(children: [
+            const Text('ESTIMATE', style: Fw.label),
+            const Spacer(),
+            Text('${t.distance.toStringAsFixed(0)} mi',
+                style: const TextStyle(
+                    color: Fw.dim, fontSize: 12.5, fontWeight: FontWeight.w700)),
+          ]),
+          const SizedBox(height: 18),
+          Row(children: [
+            tile('Fuel cost', money(t.fuelCost), ''),
+            tile('Fuel needed', num1(t.gallons), 'gal'),
+          ]),
+          const SizedBox(height: 20),
+          Row(children: [
+            tile('Drive time', duration(t.hours), ''),
+            tile('Fuel stops', '${t.stops}',
+                t.tankGallons == null ? '(set tank)' : ''),
+          ]),
+        ],
       ),
     );
   }
 
   Widget _savedTile(BuildContext context, Trip t) {
-    final cs = Theme.of(context).colorScheme;
-    return Card(
-      margin: const EdgeInsets.only(bottom: 8),
-      child: ListTile(
-        title: Text(t.label),
-        subtitle: Text(
-            '${t.distance.toStringAsFixed(0)} mi · ${num1(t.gallons)} gal · '
-            '${money(t.fuelCost)} · ${duration(t.hours)}',
-            style: TextStyle(color: cs.outline, fontSize: 13)),
-        trailing: IconButton(
-          icon: const Icon(Icons.delete_outline),
-          onPressed: () => Store.instance.deleteTrip(t.id),
-        ),
-        onTap: () => _loadTrip(t),
+    return GlassCard(
+      radius: 22,
+      padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+      onTap: () => _loadTrip(t),
+      child: Row(
+        children: [
+          const GlowIcon(Icons.bookmark_outline, colour: Fw.violet, size: 42),
+          const SizedBox(width: 13),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(t.label,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        fontSize: 15, fontWeight: FontWeight.w700)),
+                const SizedBox(height: 4),
+                Text(
+                  '${t.distance.toStringAsFixed(0)} mi · ${num1(t.gallons)} gal '
+                  '· ${money(t.fuelCost)} · ${duration(t.hours)}',
+                  style: Fw.small,
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.delete_outline, size: 20),
+            color: Fw.faint,
+            onPressed: () => Store.instance.deleteTrip(t.id),
+          ),
+        ],
       ),
     );
   }
@@ -418,12 +455,14 @@ class _TripsViewState extends State<TripsView> {
   }
 
   Future<void> _saveTrip(BuildContext context) async {
-    final label = TextEditingController(
-        text: '${_distance.text.trim()} mi trip');
+    final label =
+        TextEditingController(text: '${_distance.text.trim()} mi trip');
     final name = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Save trip'),
+        backgroundColor: const Color(0xFF111A23),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        title: const Text('Save estimate'),
         content: TextField(
           controller: label,
           autofocus: true,
@@ -433,6 +472,7 @@ class _TripsViewState extends State<TripsView> {
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(context),
+              style: TextButton.styleFrom(foregroundColor: Fw.dim),
               child: const Text('Cancel')),
           FilledButton(
               onPressed: () => Navigator.pop(context, label.text.trim()),
@@ -482,7 +522,6 @@ class _PlaceFieldState extends State<_PlaceField> {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -492,17 +531,16 @@ class _PlaceFieldState extends State<_PlaceField> {
           textCapitalization: TextCapitalization.words,
           decoration: InputDecoration(
             labelText: widget.label,
-            isDense: true,
-            border: const OutlineInputBorder(),
-            prefixIcon: Icon(widget.icon, size: 20),
+            prefixIcon: Icon(widget.icon, size: 19),
           ),
         ),
         if (_sug.isNotEmpty)
           Container(
-            margin: const EdgeInsets.only(top: 4),
+            margin: const EdgeInsets.only(top: 6),
             decoration: BoxDecoration(
-              border: Border.all(color: cs.outlineVariant),
-              borderRadius: BorderRadius.circular(8),
+              color: Fw.glass,
+              border: Border.all(color: Fw.hairline),
+              borderRadius: BorderRadius.circular(14),
             ),
             child: Column(
               children: [
@@ -510,7 +548,8 @@ class _PlaceFieldState extends State<_PlaceField> {
                   ListTile(
                     dense: true,
                     visualDensity: VisualDensity.compact,
-                    leading: const Icon(Icons.place_outlined, size: 18),
+                    leading:
+                        const Icon(Icons.place_outlined, size: 17),
                     title: Text(s, style: const TextStyle(fontSize: 13)),
                     onTap: () {
                       widget.controller.text = s;

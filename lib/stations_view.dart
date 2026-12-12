@@ -4,6 +4,8 @@ import 'package:geolocator/geolocator.dart';
 import 'models.dart';
 import 'store.dart';
 import 'google_service.dart';
+import 'ui/theme.dart';
+import 'ui/widgets.dart';
 
 class _StationStat {
   final String name;
@@ -19,6 +21,8 @@ class _StationStat {
   double get avgPrice => visits > 0 ? sumPrice / visits : 0;
 }
 
+/// Where the fuel comes from: live prices around you, and a ranking of the
+/// stations you actually use, by what you actually paid.
 class StationsView extends StatefulWidget {
   const StationsView({super.key});
 
@@ -53,9 +57,8 @@ class _StationsViewState extends State<StationsView> {
       setState(() {
         _gas = stations;
         _loading = false;
-        _error = stations.isEmpty
-            ? 'No stations reporting prices near there.'
-            : null;
+        _error =
+            stations.isEmpty ? 'No stations reporting prices near there.' : null;
       });
     } on RouteException catch (e) {
       if (!mounted) return;
@@ -131,10 +134,8 @@ class _StationsViewState extends State<StationsView> {
       s.visits++;
       s.sumPrice += f.pricePerGallon;
       s.totalSpent += f.cost;
-      s.minPrice =
-          f.pricePerGallon < s.minPrice ? f.pricePerGallon : s.minPrice;
-      s.maxPrice =
-          f.pricePerGallon > s.maxPrice ? f.pricePerGallon : s.maxPrice;
+      s.minPrice = f.pricePerGallon < s.minPrice ? f.pricePerGallon : s.minPrice;
+      s.maxPrice = f.pricePerGallon > s.maxPrice ? f.pricePerGallon : s.maxPrice;
       if (s.lastDate == null || f.date.isAfter(s.lastDate!)) {
         s.lastDate = f.date;
         s.lastPrice = f.pricePerGallon;
@@ -147,122 +148,153 @@ class _StationsViewState extends State<StationsView> {
   @override
   Widget build(BuildContext context) {
     final logged = _aggregate(Store.instance.fillups);
+    var i = 0;
     return ListView(
-      padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
+      padding: Fw.pagePad,
       children: [
-        _gasCard(context),
-        const SizedBox(height: 20),
-        Text('Your stations',
-            style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: 4),
+        Stagger(index: i++, child: _liveCard(context)),
+        const SectionHeader('Your stations',
+            caption: 'Ranked by the price you actually paid'),
         if (logged.isEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            child: Text(
-              'Add a station name when you log a fill-up and your stations get '
-              'ranked here by the price you actually paid.',
-              style: TextStyle(
-                  color: Theme.of(context).colorScheme.outline, fontSize: 13),
-            ),
+          GlassCard(
+            child: Row(children: [
+              const GlowIcon(Icons.storefront_outlined, colour: Fw.dim),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Text(
+                  'Add a station name when you log a fill-up and your '
+                  'stations get ranked here.',
+                  style: Fw.body,
+                ),
+              ),
+            ]),
           )
-        else ...[
-          const SizedBox(height: 8),
-          for (var i = 0; i < logged.length; i++)
-            _loggedCard(context, logged[i],
-                best: i == 0 && logged.length > 1),
-        ],
+        else
+          for (var k = 0; k < logged.length; k++)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: _loggedCard(context, logged[k], k,
+                  best: k == 0 && logged.length > 1),
+            ),
       ],
     );
   }
 
-  Widget _gasCard(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
+  // ---- live prices ----------------------------------------------------------
+
+  Widget _liveCard(BuildContext context) {
     final connected = RouteService.instance.connected;
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(children: [
-              Icon(Icons.local_gas_station, color: cs.primary),
-              const SizedBox(width: 10),
-              Text('Live gas prices',
-                  style: Theme.of(context).textTheme.titleMedium),
-            ]),
-            const SizedBox(height: 10),
-            if (!connected)
-              Text(
-                'Add your Google Maps key in the ℹ️ menu to see current gas '
-                'prices near any place.',
-                style: TextStyle(color: cs.outline, fontSize: 13),
-              )
-            else ...[
-              Row(children: [
+    return GlassCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(children: [
+            const GlowIcon(Icons.local_gas_station, colour: Fw.amber),
+            const SizedBox(width: 14),
+            const Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Live gas prices', style: Fw.title),
+                  SizedBox(height: 2),
+                  Text('Current pump prices around a place', style: Fw.small),
+                ],
+              ),
+            ),
+          ]),
+          const SizedBox(height: 16),
+          if (!connected)
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: Fw.amber.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: Fw.amber.withValues(alpha: 0.22)),
+              ),
+              child: Row(children: [
+                const Icon(Icons.key_outlined, size: 18, color: Fw.amber),
+                const SizedBox(width: 10),
                 Expanded(
-                  child: TextField(
-                    controller: _place,
-                    textInputAction: TextInputAction.search,
-                    onSubmitted: (_) => _search(),
-                    decoration: const InputDecoration(
-                      labelText: 'City, ZIP, or area',
-                      isDense: true,
-                      border: OutlineInputBorder(),
-                      prefixIcon: Icon(Icons.search, size: 20),
-                    ),
+                  child: Text(
+                    'Add a Google Maps key under the … menu to see current '
+                    'gas prices near any place.',
+                    style: Fw.body,
                   ),
                 ),
-                const SizedBox(width: 8),
-                FilledButton(
-                  onPressed: _loading ? null : _search,
-                  child: _loading
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2))
-                      : const Text('Find'),
-                ),
               ]),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  onPressed: _loading ? null : _useMyLocation,
-                  icon: const Icon(Icons.my_location, size: 18),
-                  label: const Text('Use my location'),
+            )
+          else ...[
+            TextField(
+              controller: _place,
+              textInputAction: TextInputAction.search,
+              onSubmitted: (_) => _search(),
+              decoration: const InputDecoration(
+                labelText: 'City, ZIP, or area',
+                prefixIcon: Icon(Icons.search, size: 20),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Row(children: [
+              Expanded(
+                child: GradientButton(
+                  label: 'Find prices',
+                  icon: Icons.search,
+                  busy: _loading,
+                  gradient: Fw.warm,
+                  onPressed: _loading ? null : _search,
                 ),
               ),
-              if (_error != null) ...[
-                const SizedBox(height: 8),
-                Text(_error!, style: TextStyle(color: cs.error, fontSize: 12)),
-              ],
-              if (_gas != null && _gas!.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                for (var i = 0; i < _gas!.length; i++)
-                  _gasTile(context, _gas![i],
-                      cheapest: i == 0 && _gas![i].regular != null),
-              ],
+              const SizedBox(width: 10),
+              IconButton(
+                tooltip: 'Use my location',
+                onPressed: _loading ? null : _useMyLocation,
+                icon: const Icon(Icons.my_location),
+                style: IconButton.styleFrom(
+                  backgroundColor: Fw.glass,
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(Fw.radiusSm),
+                      side: const BorderSide(color: Fw.hairline)),
+                  minimumSize: const Size(50, 50),
+                ),
+              ),
+            ]),
+            if (_error != null) ...[
+              const SizedBox(height: 12),
+              Row(children: [
+                const Icon(Icons.info_outline, size: 15, color: Fw.amber),
+                const SizedBox(width: 7),
+                Expanded(
+                  child: Text(_error!,
+                      style: const TextStyle(color: Fw.amber, fontSize: 12.5)),
+                ),
+              ]),
+            ],
+            if (_gas != null && _gas!.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              for (var i = 0; i < _gas!.length; i++)
+                _gasTile(context, _gas![i],
+                    cheapest: i == 0 && _gas![i].regular != null),
             ],
           ],
-        ),
+        ],
       ),
     );
   }
 
   Widget _gasTile(BuildContext context, GasStation s, {bool cheapest = false}) {
-    final cs = Theme.of(context).colorScheme;
     final others = s.prices.entries
         .where((e) => e.value != s.regular)
         .map((e) => '${_fuelLabel(e.key)} ${money(e.value)}')
         .take(3)
         .join(' · ');
     return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.all(12),
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: cheapest ? cs.primaryContainer : null,
-        border: Border.all(color: cs.outlineVariant),
-        borderRadius: BorderRadius.circular(12),
+        color: cheapest ? Fw.mint.withValues(alpha: 0.10) : Fw.glass,
+        border: Border.all(
+            color: cheapest ? Fw.mint.withValues(alpha: 0.32) : Fw.hairline),
+        borderRadius: BorderRadius.circular(18),
       ),
       child: Row(
         children: [
@@ -275,35 +307,23 @@ class _StationsViewState extends State<StationsView> {
                     child: Text(s.name,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                            fontWeight: FontWeight.w600, fontSize: 15)),
+                            fontWeight: FontWeight.w700, fontSize: 14.5)),
                   ),
                   if (cheapest) ...[
                     const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 2),
-                      decoration: BoxDecoration(
-                          color: cs.primary,
-                          borderRadius: BorderRadius.circular(8)),
-                      child: Text('Cheapest',
-                          style: TextStyle(
-                              color: cs.onPrimary,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600)),
-                    ),
+                    const FwPill('Cheapest', colour: Fw.mint, solid: true),
                   ],
                 ]),
                 if (s.address.isNotEmpty) ...[
-                  const SizedBox(height: 2),
+                  const SizedBox(height: 3),
                   Text(s.address,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: cs.outline, fontSize: 12)),
+                      style: Fw.small),
                 ],
                 if (others.isNotEmpty) ...[
-                  const SizedBox(height: 2),
-                  Text(others,
-                      style: TextStyle(color: cs.outline, fontSize: 12)),
+                  const SizedBox(height: 3),
+                  Text(others, style: Fw.small),
                 ],
               ],
             ),
@@ -313,10 +333,11 @@ class _StationsViewState extends State<StationsView> {
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               Text(s.regular != null ? money(s.regular!) : '—',
-                  style: const TextStyle(
-                      fontSize: 20, fontWeight: FontWeight.bold)),
+                  style: Fw.display(21,
+                      color: cheapest ? Fw.mint : Fw.text)),
+              const SizedBox(height: 2),
               Text(s.regular != null ? 'regular' : 'no price',
-                  style: TextStyle(color: cs.outline, fontSize: 11)),
+                  style: const TextStyle(color: Fw.faint, fontSize: 10.5)),
             ],
           ),
         ],
@@ -340,45 +361,80 @@ class _StationsViewState extends State<StationsView> {
     }
   }
 
-  Widget _loggedCard(BuildContext context, _StationStat s, {bool best = false}) {
-    final cs = Theme.of(context).colorScheme;
-    return Card(
-      margin: const EdgeInsets.only(bottom: 10),
-      color: best ? cs.primaryContainer : null,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(s.name,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                          fontWeight: FontWeight.w600, fontSize: 16)),
-                  const SizedBox(height: 6),
-                  Text(
-                    '${s.visits} visit${s.visits == 1 ? '' : 's'} · '
-                    'last ${money(s.lastPrice)} · ${money(s.totalSpent)} total',
-                    style: TextStyle(color: cs.outline, fontSize: 13),
-                  ),
-                ],
-              ),
+  // ---- your stations --------------------------------------------------------
+
+  Widget _loggedCard(BuildContext context, _StationStat s, int rank,
+      {bool best = false}) {
+    return GlassCard(
+      radius: 22,
+      glow: best ? Fw.mint : null,
+      border: best ? Fw.mint.withValues(alpha: 0.3) : null,
+      gradient: best
+          ? LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                Fw.mint.withValues(alpha: 0.14),
+                Fw.mint.withValues(alpha: 0.03),
+              ],
+            )
+          : null,
+      padding: const EdgeInsets.fromLTRB(14, 14, 16, 14),
+      child: Row(
+        children: [
+          Container(
+            width: 34,
+            height: 34,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: best ? Fw.mint.withValues(alpha: 0.2) : Fw.glass,
+              shape: BoxShape.circle,
+              border: Border.all(
+                  color: best
+                      ? Fw.mint.withValues(alpha: 0.4)
+                      : Fw.hairline),
             ),
-            const SizedBox(width: 12),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
+            child: Text('${rank + 1}',
+                style: Fw.display(14, color: best ? Fw.mint : Fw.dim)),
+          ),
+          const SizedBox(width: 13),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(money(s.avgPrice),
-                    style: const TextStyle(
-                        fontSize: 20, fontWeight: FontWeight.bold)),
-                Text('avg/gal',
-                    style: TextStyle(color: cs.outline, fontSize: 12)),
+                Row(children: [
+                  Flexible(
+                    child: Text(s.name,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            fontWeight: FontWeight.w700, fontSize: 15)),
+                  ),
+                  if (best) ...[
+                    const SizedBox(width: 8),
+                    const FwPill('Best value', colour: Fw.mint),
+                  ],
+                ]),
+                const SizedBox(height: 5),
+                Text(
+                  '${s.visits} visit${s.visits == 1 ? '' : 's'} · last '
+                  '${money(s.lastPrice)} · ${money(s.totalSpent)} total',
+                  style: Fw.small,
+                ),
               ],
             ),
-          ],
-        ),
+          ),
+          const SizedBox(width: 10),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(money(s.avgPrice),
+                  style: Fw.display(20, color: best ? Fw.mint : Fw.amber)),
+              const SizedBox(height: 2),
+              const Text('avg/gal',
+                  style: TextStyle(color: Fw.faint, fontSize: 10.5)),
+            ],
+          ),
+        ],
       ),
     );
   }

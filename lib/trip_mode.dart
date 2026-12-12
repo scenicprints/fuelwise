@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'drive_logger.dart';
 import 'models.dart';
 import 'store.dart';
+import 'ui/theme.dart';
+import 'ui/widgets.dart';
 
 /// Trip mode — one switch that wraps a stretch of driving.
 ///
@@ -15,7 +17,7 @@ import 'store.dart';
 /// it actually cost.
 
 // ---------------------------------------------------------------------------
-// The toggle card (top of the Trips tab)
+// The toggle card
 // ---------------------------------------------------------------------------
 
 class TripModeCard extends StatefulWidget {
@@ -31,7 +33,7 @@ class _TripModeCardState extends State<TripModeCard> {
   @override
   void initState() {
     super.initState();
-    // Keeps the elapsed-time readout honest while the trip is running.
+    // Keeps the elapsed readout honest while the trip is running.
     _tick = Timer.periodic(const Duration(seconds: 15), (_) {
       if (mounted) setState(() {});
     });
@@ -45,284 +47,350 @@ class _TripModeCardState extends State<TripModeCard> {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     final trip = Store.instance.activeTrip;
-    final on = trip != null;
+    return trip == null ? _idle(context) : _running(context, trip);
+  }
 
-    return Card(
-      margin: EdgeInsets.zero,
-      color: on ? cs.primaryContainer : null,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 10, 12, 16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(on ? Icons.route : Icons.route_outlined,
-                    color: on ? cs.onPrimaryContainer : cs.primary),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Trip mode',
-                        style: Theme.of(context)
-                            .textTheme
-                            .titleMedium
-                            ?.copyWith(
-                                color: on ? cs.onPrimaryContainer : null),
-                      ),
-                      Text(
-                        on ? 'Recording · ${trip.label}' : 'Off',
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                            fontSize: 12,
-                            color: on ? cs.onPrimaryContainer : cs.outline),
-                      ),
-                    ],
-                  ),
+  // ---- off ----
+
+  Widget _idle(BuildContext context) {
+    return GlassCard(
+      padding: const EdgeInsets.fromLTRB(18, 18, 18, 18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const GlowIcon(Icons.route_outlined),
+              const SizedBox(width: 14),
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Trip mode', style: Fw.title),
+                    SizedBox(height: 2),
+                    Text('Off', style: Fw.small),
+                  ],
                 ),
-                Switch(
-                  value: on,
-                  onChanged: (want) =>
-                      want ? startTripMode(context) : endTripMode(context),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            if (on) _running(context, trip) else _idle(context),
-          ],
-        ),
+              ),
+              Switch(value: false, onChanged: (_) => startTripMode(context)),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Text(
+            'Flip this on at the start of a road trip. Every fill-up and every '
+            'auto-logged drive keeps going into your normal log — and counts '
+            'toward the trip as well. Flip it off to end the trip and see how '
+            'it went.',
+            style: Fw.body,
+          ),
+          const SizedBox(height: 16),
+          GradientButton(
+            label: 'Start a trip',
+            icon: Icons.play_arrow_rounded,
+            onPressed: () => startTripMode(context),
+          ),
+        ],
       ),
     );
   }
 
-  Widget _idle(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Flip this on at the start of a road trip. Every fill-up and every '
-          'auto-logged drive keeps going into your normal log — and counts '
-          'toward the trip as well. Flip it off to end the trip and see how '
-          'it went.',
-          style: TextStyle(color: cs.outline, fontSize: 13),
-        ),
-        const SizedBox(height: 12),
-        FilledButton.icon(
-          onPressed: () => startTripMode(context),
-          icon: const Icon(Icons.play_arrow),
-          label: const Text('Start a trip'),
-        ),
-      ],
-    );
-  }
+  // ---- recording ----
 
   Widget _running(BuildContext context, TripLog trip) {
-    // Fold in the drive that is happening right now, so the tally is live.
+    // Fold in the drive happening right now, so the tally is actually live.
     return ListenableBuilder(
       listenable: DriveLogger.instance,
       builder: (context, _) {
-        final store = Store.instance;
-        final s = store.tripStatsFor(trip);
+        final s = Store.instance.tripStatsFor(trip);
         final logger = DriveLogger.instance;
         final liveMiles = logger.logging ? logger.miles : 0.0;
         final liveGallons = logger.logging ? logger.gallons : 0.0;
 
-        final miles = s.driveMiles + liveMiles;
+        final miles = (s.miles ?? s.driveMiles) + liveMiles;
         final gallons = s.gallonsBurned + liveGallons;
         final mpg = gallons > 0.01 ? miles / gallons : null;
-        final cs = Theme.of(context).colorScheme;
 
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                _liveTile(context, 'Elapsed', duration(trip.elapsedHours), ''),
-                _liveTile(context, 'Miles',
-                    miles > 0 ? miles.toStringAsFixed(1) : '–', 'mi'),
-              ],
-            ),
-            const SizedBox(height: 14),
-            Row(
-              children: [
-                _liveTile(context, 'Fuel spend', money(s.fuelSpend), ''),
-                _liveTile(context, 'MPG so far', mpg1(mpg), 'mpg'),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Text(
-              '${s.fillCount} fill-up${s.fillCount == 1 ? '' : 's'} · '
-              '${s.driveCount} drive${s.driveCount == 1 ? '' : 's'}'
-              '${logger.logging ? ' · logging a drive now' : ''}',
-              style: TextStyle(color: cs.onPrimaryContainer, fontSize: 12),
-            ),
-            if (trip.startOdometer != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: Text(
-                  'Started at ${trip.startOdometer!.toStringAsFixed(0)} mi',
-                  style:
-                      TextStyle(color: cs.onPrimaryContainer, fontSize: 12),
-                ),
+        return GlassCard(
+          glow: Fw.mint,
+          border: Fw.mint.withValues(alpha: 0.32),
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              Fw.mint.withValues(alpha: 0.17),
+              Fw.sky.withValues(alpha: 0.05),
+            ],
+          ),
+          padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const _RecDot(),
+                  const SizedBox(width: 9),
+                  const Text('RECORDING',
+                      style: TextStyle(
+                          color: Fw.mint,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 1.2)),
+                  const Spacer(),
+                  Switch(
+                      value: true, onChanged: (_) => endTripMode(context)),
+                ],
               ),
-            const SizedBox(height: 14),
-            Row(
-              children: [
-                Expanded(
-                  child: FilledButton.icon(
-                    onPressed: () => endTripMode(context),
-                    icon: const Icon(Icons.stop),
-                    label: const Text('End trip'),
+              const SizedBox(height: 4),
+              Text(trip.label,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleLarge),
+              const SizedBox(height: 18),
+              Row(
+                children: [
+                  _live('Elapsed', duration(trip.elapsedHours), ''),
+                  _live('Distance',
+                      miles > 0.05 ? miles.toStringAsFixed(1) : '0', 'mi'),
+                ],
+              ),
+              const SizedBox(height: 18),
+              Row(
+                children: [
+                  _live('Fuel spend', money(s.fuelSpend), ''),
+                  _live('MPG so far', mpg1(mpg), 'mpg'),
+                ],
+              ),
+              const SizedBox(height: 16),
+              Wrap(
+                spacing: 7,
+                runSpacing: 7,
+                children: [
+                  FwPill(
+                      '${s.fillCount} fill-up${s.fillCount == 1 ? '' : 's'}',
+                      colour: Fw.amber,
+                      icon: Icons.local_gas_station),
+                  FwPill('${s.driveCount} drive${s.driveCount == 1 ? '' : 's'}',
+                      colour: Fw.sky, icon: Icons.navigation_outlined),
+                  if (logger.logging)
+                    const FwPill('Logging a drive now',
+                        colour: Fw.mint, icon: Icons.fiber_manual_record),
+                  if (trip.startOdometer != null)
+                    FwPill('From ${trip.startOdometer!.toStringAsFixed(0)} mi',
+                        colour: Fw.dim, icon: Icons.straighten),
+                ],
+              ),
+              const SizedBox(height: 20),
+              Row(
+                children: [
+                  Expanded(
+                    child: GradientButton(
+                      label: 'End trip',
+                      icon: Icons.stop_rounded,
+                      onPressed: () => endTripMode(context),
+                    ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                TextButton(
-                  onPressed: () => _confirmDiscard(context, trip),
-                  child: Text('Discard',
-                      style: TextStyle(color: cs.onPrimaryContainer)),
-                ),
-              ],
-            ),
-          ],
+                  const SizedBox(width: 10),
+                  TextButton(
+                    onPressed: () => _confirmDiscard(context, trip),
+                    style: TextButton.styleFrom(foregroundColor: Fw.dim),
+                    child: const Text('Discard'),
+                  ),
+                ],
+              ),
+            ],
+          ),
         );
       },
     );
   }
 
-  Widget _liveTile(
-      BuildContext context, String label, String value, String unit) {
-    final cs = Theme.of(context).colorScheme;
-    return Expanded(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label,
-              style: TextStyle(color: cs.onPrimaryContainer, fontSize: 12)),
-          const SizedBox(height: 2),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
-            children: [
-              Flexible(
-                child: Text(value,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.bold,
-                        color: cs.onPrimaryContainer)),
-              ),
-              if (unit.isNotEmpty) ...[
-                const SizedBox(width: 3),
-                Text(unit,
-                    style:
-                        TextStyle(color: cs.onPrimaryContainer, fontSize: 12)),
+  Widget _live(String label, String value, String unit) => Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label.toUpperCase(), style: Fw.label),
+            const SizedBox(height: 7),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                Flexible(
+                  child: Text(value,
+                      overflow: TextOverflow.ellipsis, style: Fw.display(25)),
+                ),
+                if (unit.isNotEmpty) ...[
+                  const SizedBox(width: 4),
+                  Text(unit,
+                      style: const TextStyle(color: Fw.faint, fontSize: 11.5)),
+                ],
               ],
-            ],
-          ),
-        ],
-      ),
-    );
-  }
+            ),
+          ],
+        ),
+      );
 
   Future<void> _confirmDiscard(BuildContext context, TripLog trip) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('Discard this trip?'),
-        content: const Text(
-            'The trip is thrown away. Your fill-ups and drives stay in the '
-            'normal log — they just stop belonging to a trip.'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(c, false),
-              child: const Text('Keep recording')),
-          FilledButton(
-            style: FilledButton.styleFrom(
-                backgroundColor: Theme.of(c).colorScheme.error),
-            onPressed: () => Navigator.pop(c, true),
-            child: const Text('Discard'),
-          ),
-        ],
-      ),
+    final ok = await fwConfirm(
+      context,
+      title: 'Discard this trip?',
+      body: 'The trip is thrown away. Your fill-ups and drives stay in the '
+          'normal log — they just stop belonging to a trip.',
+      confirm: 'Discard',
+      cancel: 'Keep recording',
+      destructive: true,
     );
-    if (ok == true) Store.instance.discardActiveTrip();
+    if (ok) Store.instance.discardActiveTrip();
   }
+}
+
+/// The blinking record light.
+class _RecDot extends StatefulWidget {
+  const _RecDot();
+
+  @override
+  State<_RecDot> createState() => _RecDotState();
+}
+
+class _RecDotState extends State<_RecDot>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1400),
+  )..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => FadeTransition(
+        opacity: Tween<double>(begin: 0.3, end: 1).animate(_c),
+        child: Container(
+          width: 10,
+          height: 10,
+          decoration: BoxDecoration(
+            color: Fw.mint,
+            shape: BoxShape.circle,
+            boxShadow: Fw.glow(Fw.mint, 0.6),
+          ),
+        ),
+      );
 }
 
 // ---------------------------------------------------------------------------
 // Start / end
 // ---------------------------------------------------------------------------
 
+class _StartData {
+  final String label;
+  final double? odometer;
+  const _StartData(this.label, this.odometer);
+}
+
 /// Switch Trip mode on, after asking for a name and (optionally) the odometer.
 Future<void> startTripMode(BuildContext context) async {
   final store = Store.instance;
   if (store.tripModeOn) return;
 
-  final label = TextEditingController(text: 'Trip ${fmtDate(DateTime.now())}');
-  final odo = TextEditingController();
-  final lastFill = store.currentFillups.isNotEmpty
-      ? store.currentFillups.first.odometer
-      : null;
+  final data = await fwSheet<_StartData>(context, const _StartTripSheet());
+  if (data == null) return;
+  store.startTrip(label: data.label, startOdometer: data.odometer);
+}
 
-  final started = await showDialog<bool>(
-    context: context,
-    builder: (c) => AlertDialog(
-      title: const Text('Start trip mode'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
+class _StartTripSheet extends StatefulWidget {
+  const _StartTripSheet();
+
+  @override
+  State<_StartTripSheet> createState() => _StartTripSheetState();
+}
+
+class _StartTripSheetState extends State<_StartTripSheet> {
+  late final TextEditingController _label =
+      TextEditingController(text: 'Trip ${fmtDate(DateTime.now())}');
+  final _odo = TextEditingController();
+
+  @override
+  void dispose() {
+    _label.dispose();
+    _odo.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final store = Store.instance;
+    final lastFill =
+        store.currentFillups.isNotEmpty ? store.currentFillups.first.odometer : null;
+
+    return SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(
+          20, 4, 20, 24 + MediaQuery.of(context).viewInsets.bottom),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          Row(children: [
+            const GlowIcon(Icons.route),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Text('Start trip mode',
+                  style: Theme.of(context).textTheme.titleLarge),
+            ),
+          ]),
+          const SizedBox(height: 18),
+          Text(
+            'From now until you switch it off, every fill-up and every drive '
+            'lands in your normal log and counts toward this trip.',
+            style: Fw.body,
+          ),
+          const SizedBox(height: 20),
           TextField(
-            controller: label,
+            controller: _label,
             autofocus: true,
             textCapitalization: TextCapitalization.sentences,
             decoration: const InputDecoration(
               labelText: 'Trip name',
               hintText: 'e.g. Modesto → Tahoe',
+              prefixIcon: Icon(Icons.edit_outlined, size: 20),
             ),
           ),
           const SizedBox(height: 12),
           TextField(
-            controller: odo,
+            controller: _odo,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             decoration: InputDecoration(
               labelText: 'Odometer now (optional)',
               suffixText: 'mi',
+              prefixIcon: const Icon(Icons.straighten, size: 20),
               helperText: lastFill != null
                   ? 'Last fill-up was at ${lastFill.toStringAsFixed(0)} mi'
-                  : 'Gives exact trip miles',
+                  : 'Noting it at both ends gives exact trip miles',
             ),
           ),
-          const SizedBox(height: 12),
-          Text(
-            'Everything you log stays in your normal log and also counts '
-            'toward this trip.',
-            style: TextStyle(
-                color: Theme.of(c).colorScheme.outline, fontSize: 12),
+          const SizedBox(height: 24),
+          GradientButton(
+            label: 'Start recording',
+            icon: Icons.play_arrow_rounded,
+            onPressed: () => Navigator.pop(
+              context,
+              _StartData(
+                _label.text,
+                _parsePositive(_odo.text),
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            style: TextButton.styleFrom(foregroundColor: Fw.dim),
+            child: const Text('Cancel'),
           ),
         ],
       ),
-      actions: [
-        TextButton(
-            onPressed: () => Navigator.pop(c, false),
-            child: const Text('Cancel')),
-        FilledButton(
-            onPressed: () => Navigator.pop(c, true),
-            child: const Text('Start')),
-      ],
-    ),
-  );
-
-  if (started != true) return;
-  store.startTrip(
-    label: label.text,
-    startOdometer: _parse(odo.text),
-  );
+    );
+  }
 }
 
 /// Switch Trip mode off: close the trip, then show its stats.
@@ -331,60 +399,101 @@ Future<void> endTripMode(BuildContext context) async {
   final trip = store.activeTrip;
   if (trip == null) return;
 
-  final odo = TextEditingController();
-  final askOdo = trip.startOdometer != null;
+  final odo = await fwSheet<_EndResult>(context, _EndTripSheet(trip: trip));
+  if (odo == null || !context.mounted) return;
 
-  final confirmed = await showDialog<bool>(
-    context: context,
-    builder: (c) => AlertDialog(
-      title: const Text('End this trip?'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
+  // A drive still in progress belongs to this trip — bank it before closing.
+  DriveLogger.instance.finalizeIfLogging();
+
+  final finished = store.endTrip(endOdometer: odo.odometer);
+  if (finished == null || !context.mounted) return;
+  await showTripSummary(context, finished, justFinished: true);
+}
+
+class _EndResult {
+  final double? odometer;
+  const _EndResult(this.odometer);
+}
+
+class _EndTripSheet extends StatefulWidget {
+  final TripLog trip;
+  const _EndTripSheet({required this.trip});
+
+  @override
+  State<_EndTripSheet> createState() => _EndTripSheetState();
+}
+
+class _EndTripSheetState extends State<_EndTripSheet> {
+  final _odo = TextEditingController();
+
+  @override
+  void dispose() {
+    _odo.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final trip = widget.trip;
+    final askOdo = trip.startOdometer != null;
+    return SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(
+          20, 4, 20, 24 + MediaQuery.of(context).viewInsets.bottom),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(trip.label,
-              style: const TextStyle(fontWeight: FontWeight.w600)),
-          const SizedBox(height: 4),
-          Text('Started ${fmtDateTime(trip.start)}',
-              style: TextStyle(
-                  color: Theme.of(c).colorScheme.outline, fontSize: 12)),
-          const SizedBox(height: 12),
+          Row(children: [
+            const GlowIcon(Icons.flag_outlined, colour: Fw.mint),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('End this trip?',
+                      style: Theme.of(context).textTheme.titleLarge),
+                  const SizedBox(height: 3),
+                  Text(trip.label,
+                      overflow: TextOverflow.ellipsis, style: Fw.small),
+                ],
+              ),
+            ),
+          ]),
+          const SizedBox(height: 18),
+          Text('Started ${fmtDateTime(trip.start)}', style: Fw.body),
+          const SizedBox(height: 18),
           TextField(
-            controller: odo,
+            controller: _odo,
             autofocus: askOdo,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             decoration: InputDecoration(
               labelText: 'Odometer now (optional)',
               suffixText: 'mi',
+              prefixIcon: const Icon(Icons.straighten, size: 20),
               helperText: askOdo
-                  ? 'Started at ${trip.startOdometer!.toStringAsFixed(0)} mi'
+                  ? 'You started at ${trip.startOdometer!.toStringAsFixed(0)} mi'
                   : 'Only useful if you noted it at the start',
             ),
           ),
+          const SizedBox(height: 24),
+          GradientButton(
+            label: 'End trip & see stats',
+            icon: Icons.stop_rounded,
+            onPressed: () => Navigator.pop(
+                context, _EndResult(_parsePositive(_odo.text))),
+          ),
+          const SizedBox(height: 6),
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            style: TextButton.styleFrom(foregroundColor: Fw.dim),
+            child: const Text('Keep recording'),
+          ),
         ],
       ),
-      actions: [
-        TextButton(
-            onPressed: () => Navigator.pop(c, false),
-            child: const Text('Keep recording')),
-        FilledButton(
-            onPressed: () => Navigator.pop(c, true),
-            child: const Text('End trip')),
-      ],
-    ),
-  );
-
-  if (confirmed != true) return;
-
-  // A drive still in progress belongs to this trip — bank it before closing.
-  DriveLogger.instance.finalizeIfLogging();
-
-  final finished = store.endTrip(endOdometer: _parse(odo.text));
-  if (finished == null || !context.mounted) return;
-  await showTripSummary(context, finished, justFinished: true);
+    );
+  }
 }
 
-double? _parse(String s) {
+double? _parsePositive(String s) {
   final v = double.tryParse(s.trim().replaceAll(',', ''));
   return (v != null && v > 0) ? v : null;
 }
@@ -394,14 +503,9 @@ double? _parse(String s) {
 // ---------------------------------------------------------------------------
 
 Future<void> showTripSummary(BuildContext context, TripLog trip,
-    {bool justFinished = false}) {
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    showDragHandle: true,
-    useSafeArea: true,
-    builder: (_) => _TripSummary(trip: trip, justFinished: justFinished),
-  );
+    {bool justFinished = false}) async {
+  await fwSheet<void>(
+      context, _TripSummary(trip: trip, justFinished: justFinished));
 }
 
 class _TripSummary extends StatelessWidget {
@@ -411,306 +515,231 @@ class _TripSummary extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     final s = Store.instance.tripStatsFor(trip);
-    final h = MediaQuery.of(context).size.height;
 
-    return ConstrainedBox(
-      constraints: BoxConstraints(maxHeight: h * 0.9),
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 28),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (justFinished)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Text('Trip ended',
-                    style: TextStyle(
-                        color: cs.primary,
-                        fontWeight: FontWeight.w600,
-                        fontSize: 13)),
-              ),
-            Text(trip.label, style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 4),
-            Text(
-              trip.end == null
-                  ? 'Started ${fmtDateTime(trip.start)} · still recording'
-                  : '${fmtDateTime(trip.start)} → ${fmtDateTime(trip.end!)}',
-              style: TextStyle(color: cs.outline, fontSize: 13),
-            ),
-            const SizedBox(height: 16),
-            _hero(context, s),
-            if (s.isEmpty) ...[
-              const SizedBox(height: 16),
-              Text(
-                'Nothing was logged during this trip. Trip mode only counts '
-                'fill-ups you enter and drives the OBD dongle records.',
-                style: TextStyle(color: cs.outline, fontSize: 13),
-              ),
-            ],
-            const SizedBox(height: 8),
-            ..._distance(context, s),
-            ..._fuel(context, s),
-            ..._driving(context, s),
-            const SizedBox(height: 16),
-            Text(
-              '${s.driveCount} drive${s.driveCount == 1 ? '' : 's'} and '
-              '${s.fillCount} fill-up${s.fillCount == 1 ? '' : 's'} counted '
-              'toward this trip. All of them are still in your normal log.',
-              style: TextStyle(color: cs.outline, fontSize: 12),
-            ),
-            const SizedBox(height: 18),
-            FilledButton(
-              onPressed: () => Navigator.of(context).pop(),
-              style: FilledButton.styleFrom(
-                  minimumSize: const Size.fromHeight(48)),
-              child: const Text('Done'),
-            ),
-            if (!trip.active) ...[
-              const SizedBox(height: 4),
-              Center(
-                child: TextButton.icon(
-                  onPressed: () async {
-                    final ok = await _confirmDelete(context, trip);
-                    if (ok && context.mounted) Navigator.of(context).pop();
-                  },
-                  icon: const Icon(Icons.delete_outline),
-                  label: const Text('Delete trip'),
-                  style: TextButton.styleFrom(foregroundColor: cs.error),
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _hero(BuildContext context, TripStats s) {
-    final cs = Theme.of(context).colorScheme;
-    return Card(
-      margin: EdgeInsets.zero,
-      color: cs.primaryContainer,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          children: [
-            Row(children: [
-              _heroTile(context, 'Distance',
-                  s.miles == null ? '–' : s.miles!.toStringAsFixed(1), 'mi'),
-              _heroTile(context, 'Fuel spend', money(s.fuelSpend), ''),
-            ]),
-            const SizedBox(height: 16),
-            Row(children: [
-              _heroTile(context, 'Trip MPG',
-                  mpg1(s.pumpMpg ?? s.driveMpg), 'mpg'),
-              _heroTile(context, 'Time out', duration(s.elapsedHours), ''),
-            ]),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _heroTile(
-      BuildContext context, String label, String value, String unit) {
-    final cs = Theme.of(context).colorScheme;
-    return Expanded(
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 30),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(label,
-              style: TextStyle(color: cs.onPrimaryContainer, fontSize: 12)),
-          const SizedBox(height: 4),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
-            children: [
-              Flexible(
-                child: Text(value,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                        fontSize: 24,
-                        fontWeight: FontWeight.bold,
-                        color: cs.onPrimaryContainer)),
+          if (justFinished)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 10),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: FwPill('TRIP COMPLETE',
+                    colour: Fw.mint, icon: Icons.check_circle),
               ),
-              if (unit.isNotEmpty) ...[
-                const SizedBox(width: 3),
-                Text(unit,
-                    style:
-                        TextStyle(color: cs.onPrimaryContainer, fontSize: 12)),
-              ],
-            ],
+            ),
+          Text(trip.label, style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 5),
+          Text(
+            trip.end == null
+                ? 'Started ${fmtDateTime(trip.start)} · still recording'
+                : '${fmtDateTime(trip.start)}  →  ${fmtDateTime(trip.end!)}',
+            style: Fw.small,
           ),
+          const SizedBox(height: 20),
+
+          // the four numbers that answer "how did that go"
+          GlassCard(
+            glow: Fw.teal,
+            gradient: Fw.sheet,
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 20),
+            child: Column(
+              children: [
+                Row(children: [
+                  _hero(
+                      'Distance',
+                      s.miles == null ? '–' : s.miles!.toStringAsFixed(0),
+                      'mi'),
+                  _hero('Fuel spend', money(s.fuelSpend), ''),
+                ]),
+                const SizedBox(height: 22),
+                Row(children: [
+                  _hero('Trip MPG', mpg1(s.pumpMpg ?? s.driveMpg), 'mpg'),
+                  _hero('Time out', duration(s.elapsedHours), ''),
+                ]),
+              ],
+            ),
+          ),
+
+          if (s.isEmpty) ...[
+            const SizedBox(height: 16),
+            Text(
+              'Nothing was logged during this trip. Trip mode counts the '
+              'fill-ups you enter and the drives the OBD dongle records.',
+              style: Fw.body,
+            ),
+          ],
+
+          if (s.driveMiles > 0.05) ...[
+            const SizedBox(height: 16),
+            GlassCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('City vs highway', style: Fw.title),
+                  const SizedBox(height: 16),
+                  SplitBar(
+                    a: s.cityMiles,
+                    b: s.highwayMiles,
+                    labelA: '${s.cityMiles.toStringAsFixed(0)} mi city'
+                        '${s.cityMpg == null ? '' : ' · ${mpg1(s.cityMpg)} mpg'}',
+                    labelB: '${s.highwayMiles.toStringAsFixed(0)} mi hwy'
+                        '${s.highwayMpg == null ? '' : ' · ${mpg1(s.highwayMpg)} mpg'}',
+                  ),
+                ],
+              ),
+            ),
+          ],
+
+          ..._block(context, 'Distance', _distance(s)),
+          ..._block(context, 'Fuel', _fuel(s)),
+          ..._block(context, 'Driving', _driving(s)),
+
+          const SizedBox(height: 18),
+          Text(
+            '${s.driveCount} drive${s.driveCount == 1 ? '' : 's'} and '
+            '${s.fillCount} fill-up${s.fillCount == 1 ? '' : 's'} counted '
+            'toward this trip. All of them are still in your normal log.',
+            style: Fw.small,
+          ),
+          const SizedBox(height: 22),
+          GradientButton(
+            label: 'Done',
+            onPressed: () => Navigator.of(context).pop(),
+          ),
+          if (!trip.active) ...[
+            const SizedBox(height: 4),
+            TextButton.icon(
+              onPressed: () async {
+                final ok = await fwConfirm(
+                  context,
+                  title: 'Delete this trip?',
+                  body: 'Removes "${trip.label}". The fill-ups and drives it '
+                      'counted stay in your normal log.',
+                  confirm: 'Delete',
+                  destructive: true,
+                );
+                if (ok) {
+                  Store.instance.deleteTripLog(trip.id);
+                  if (context.mounted) Navigator.of(context).pop();
+                }
+              },
+              icon: const Icon(Icons.delete_outline, size: 19),
+              label: const Text('Delete trip'),
+              style: TextButton.styleFrom(foregroundColor: Fw.rose),
+            ),
+          ],
         ],
       ),
     );
   }
 
-  List<Widget> _distance(BuildContext context, TripStats s) {
+  Widget _hero(String label, String value, String unit) => Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label.toUpperCase(), style: Fw.label),
+            const SizedBox(height: 8),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                Flexible(
+                  child: Text(value,
+                      overflow: TextOverflow.ellipsis,
+                      style: Fw.display(28)),
+                ),
+                if (unit.isNotEmpty) ...[
+                  const SizedBox(width: 4),
+                  Text(unit,
+                      style: const TextStyle(color: Fw.faint, fontSize: 12)),
+                ],
+              ],
+            ),
+          ],
+        ),
+      );
+
+  List<Widget> _block(BuildContext context, String title, List<Widget> rows) {
+    if (rows.isEmpty) return const [];
+    return [
+      SectionHeader(title),
+      GlassCard(
+          padding: const EdgeInsets.fromLTRB(18, 10, 18, 12),
+          child: Column(children: rows)),
+    ];
+  }
+
+  List<Widget> _distance(TripStats s) {
     if (s.miles == null && s.drives.isEmpty) return const [];
     return [
-      _section(context, 'Distance'),
       if (s.miles != null)
-        _row(
-            context,
-            'Trip distance',
-            '${s.miles!.toStringAsFixed(1)} mi',
-            s.milesFromOdometer
+        KV('Trip distance', '${s.miles!.toStringAsFixed(1)} mi',
+            caption: s.milesFromOdometer
                 ? 'from your odometer readings'
                 : 'added up from logged drives'),
       if (s.milesFromOdometer && s.driveMiles > 0.05)
-        _row(context, 'Logged by OBD',
-            '${s.driveMiles.toStringAsFixed(1)} mi', null),
-      if (s.driveMiles > 0.05)
-        _row(
-            context,
-            'City / highway',
-            '${s.cityMiles.toStringAsFixed(0)} / '
-                '${s.highwayMiles.toStringAsFixed(0)} mi',
-            null),
+        KV('Logged by OBD', '${s.driveMiles.toStringAsFixed(1)} mi'),
       if (trip.startOdometer != null)
-        _row(
-            context,
+        KV(
             'Odometer',
             trip.endOdometer != null
                 ? '${trip.startOdometer!.toStringAsFixed(0)} → '
                     '${trip.endOdometer!.toStringAsFixed(0)} mi'
-                : 'started at ${trip.startOdometer!.toStringAsFixed(0)} mi',
-            null),
+                : 'from ${trip.startOdometer!.toStringAsFixed(0)} mi'),
     ];
   }
 
-  List<Widget> _fuel(BuildContext context, TripStats s) {
+  List<Widget> _fuel(TripStats s) {
     if (s.fills.isEmpty && s.gallonsBurned <= 0.01) return const [];
     return [
-      _section(context, 'Fuel'),
       if (s.fills.isNotEmpty) ...[
-        _row(context, 'Pumped',
-            '${num1(s.fillGallons)} gal over ${s.fillCount} stop${s.fillCount == 1 ? '' : 's'}', null),
-        _row(context, 'Spent', money(s.fuelSpend), null),
+        KV('Pumped',
+            '${num1(s.fillGallons)} gal over ${s.fillCount} stop${s.fillCount == 1 ? '' : 's'}'),
+        KV('Spent', money(s.fuelSpend), valueColour: Fw.amber),
         if (s.avgPricePerGallon != null)
-          _row(context, 'Average price',
-              '${money(s.avgPricePerGallon!)}/gal', null),
+          KV('Average price', '${money(s.avgPricePerGallon!)}/gal'),
         if (s.pumpMpg != null)
-          _row(context, 'Pump MPG', '${mpg1(s.pumpMpg)} mpg',
-              'trip miles ÷ gallons pumped'),
+          KV('Pump MPG', '${mpg1(s.pumpMpg)} mpg',
+              caption: 'trip miles ÷ gallons pumped'),
         if (s.costPerMile != null)
-          _row(context, 'Fuel cost per mile',
-              '${money(s.costPerMile!)}/mi', null),
+          KV('Fuel cost per mile', '${money(s.costPerMile!)}/mi'),
       ],
       if (s.gallonsBurned > 0.01) ...[
-        _row(context, 'Burned (OBD)',
-            '${s.gallonsBurned.toStringAsFixed(2)} gal', null),
+        KV('Burned (OBD)', '${s.gallonsBurned.toStringAsFixed(2)} gal'),
         if (s.driveMpg != null)
-          _row(context, 'Measured MPG', '${mpg1(s.driveMpg)} mpg', null),
+          KV('Measured MPG', '${mpg1(s.driveMpg)} mpg'),
       ],
     ];
   }
 
-  List<Widget> _driving(BuildContext context, TripStats s) {
+  List<Widget> _driving(TripStats s) {
     if (s.drives.isEmpty) return const [];
     return [
-      _section(context, 'Driving'),
-      _row(context, 'Drives', '${s.driveCount}', null),
-      _row(context, 'Time moving', duration(s.movingHours), null),
-      if (s.stoppedHours > 0.05)
-        _row(context, 'Time stopped', duration(s.stoppedHours), null),
+      KV('Drives', '${s.driveCount}'),
+      KV('Time moving', duration(s.movingHours)),
+      if (s.stoppedHours > 0.05) KV('Time stopped', duration(s.stoppedHours)),
       if (s.avgMovingMph != null)
-        _row(context, 'Average speed',
-            '${s.avgMovingMph!.toStringAsFixed(0)} mph', null),
+        KV('Average speed', '${s.avgMovingMph!.toStringAsFixed(0)} mph'),
       if (s.longestDriveMiles > 0.05)
-        _row(context, 'Longest leg',
-            '${s.longestDriveMiles.toStringAsFixed(1)} mi', null),
-      if (s.cityMpg != null)
-        _row(context, 'City MPG', '${mpg1(s.cityMpg)} mpg', null),
-      if (s.highwayMpg != null)
-        _row(context, 'Highway MPG', '${mpg1(s.highwayMpg)} mpg', null),
+        KV('Longest leg', '${s.longestDriveMiles.toStringAsFixed(1)} mi'),
       if (s.bestDriveMpg != null)
-        _row(context, 'Best leg', '${mpg1(s.bestDriveMpg)} mpg', null),
+        KV('Best leg', '${mpg1(s.bestDriveMpg)} mpg', valueColour: Fw.mint),
       if (s.minBattery != null && s.maxBattery != null)
-        _row(
-            context,
-            'Battery charge',
-            '${s.minBattery!.toStringAsFixed(0)}–'
-                '${s.maxBattery!.toStringAsFixed(0)}%',
-            null),
+        KV('Battery charge',
+            '${s.minBattery!.toStringAsFixed(0)}–${s.maxBattery!.toStringAsFixed(0)}%'),
     ];
   }
-
-  Widget _section(BuildContext context, String title) => Padding(
-        padding: const EdgeInsets.only(top: 14, bottom: 2),
-        child: Text(title,
-            style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                color: Theme.of(context).colorScheme.primary,
-                fontWeight: FontWeight.w700)),
-      );
-
-  Widget _row(
-      BuildContext context, String key, String value, String? caption) {
-    final cs = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 5),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(key, style: TextStyle(color: cs.outline)),
-              const SizedBox(width: 12),
-              Flexible(
-                child: Text(value,
-                    textAlign: TextAlign.right,
-                    style: const TextStyle(fontWeight: FontWeight.w600)),
-              ),
-            ],
-          ),
-          if (caption != null)
-            Text(caption,
-                style: TextStyle(color: cs.outline, fontSize: 11)),
-        ],
-      ),
-    );
-  }
-}
-
-Future<bool> _confirmDelete(BuildContext context, TripLog trip) async {
-  final ok = await showDialog<bool>(
-    context: context,
-    builder: (c) => AlertDialog(
-      title: const Text('Delete this trip?'),
-      content: Text(
-          'Removes "${trip.label}". The fill-ups and drives it counted stay '
-          'in your normal log.'),
-      actions: [
-        TextButton(
-            onPressed: () => Navigator.pop(c, false),
-            child: const Text('Cancel')),
-        FilledButton(
-          style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(c).colorScheme.error),
-          onPressed: () => Navigator.pop(c, true),
-          child: const Text('Delete'),
-        ),
-      ],
-    ),
-  );
-  if (ok == true) {
-    Store.instance.deleteTripLog(trip.id);
-    return true;
-  }
-  return false;
 }
 
 // ---------------------------------------------------------------------------
 // Past trips
 // ---------------------------------------------------------------------------
 
-/// The list of finished trips, for the Trips tab. Empty when there are none.
+/// Finished trips for the current vehicle. Empty when there are none.
 List<Widget> tripLogSection(BuildContext context) {
   final store = Store.instance;
   final trips = store.finishedTrips
@@ -719,10 +748,13 @@ List<Widget> tripLogSection(BuildContext context) {
   if (trips.isEmpty) return const [];
 
   return [
-    const SizedBox(height: 16),
-    Text('Your trips', style: Theme.of(context).textTheme.titleMedium),
-    const SizedBox(height: 8),
-    for (final t in trips) _TripLogTile(trip: t),
+    SectionHeader('Your trips',
+        caption: '${trips.length} recorded'),
+    for (var i = 0; i < trips.length; i++)
+      Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: _TripLogTile(trip: trips[i]),
+      ),
   ];
 }
 
@@ -732,26 +764,44 @@ class _TripLogTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     final s = Store.instance.tripStatsFor(trip);
-    final bits = <String>[
-      if (s.miles != null) '${s.miles!.toStringAsFixed(0)} mi',
-      if (s.fuelSpend > 0) money(s.fuelSpend),
-      if (s.pumpMpg != null || s.driveMpg != null)
-        '${mpg1(s.pumpMpg ?? s.driveMpg)} mpg',
-      duration(s.elapsedHours),
-    ];
-    return Card(
-      margin: const EdgeInsets.only(bottom: 8),
-      child: ListTile(
-        leading: const Icon(Icons.route),
-        title: Text(trip.label, overflow: TextOverflow.ellipsis),
-        subtitle: Text(
-          '${fmtDate(trip.start)} · ${bits.join(' · ')}',
-          style: TextStyle(color: cs.outline, fontSize: 13),
-        ),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: () => showTripSummary(context, trip),
+    final mpg = s.pumpMpg ?? s.driveMpg;
+    return GlassCard(
+      radius: 22,
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+      onTap: () => showTripSummary(context, trip),
+      child: Row(
+        children: [
+          const GlowIcon(Icons.route, colour: Fw.sky, size: 44),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(trip.label,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        fontSize: 15.5, fontWeight: FontWeight.w700)),
+                const SizedBox(height: 4),
+                Text(
+                  '${fmtDate(trip.start)} · ${duration(s.elapsedHours)}'
+                  '${s.miles == null ? '' : ' · ${s.miles!.toStringAsFixed(0)} mi'}',
+                  style: Fw.small,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(money(s.fuelSpend), style: Fw.display(17, color: Fw.amber)),
+              const SizedBox(height: 3),
+              Text(mpg == null ? '–' : '${mpg1(mpg)} mpg',
+                  style: const TextStyle(color: Fw.faint, fontSize: 11.5)),
+            ],
+          ),
+        ],
       ),
     );
   }

@@ -1,7 +1,7 @@
 name: fuelwise
 description: "FuelWise — track fuel efficiency, spending, and best-value stations, and plan trips with your real MPG."
 publish_to: 'none'
-version: 0.23.0+23
+version: 0.24.0+24
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
@@ -27,3 +27,5 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/icon/

@@ -48,6 +48,11 @@ class FillUp {
   /// lives in the normal log — this only also counts it toward that trip.
   String? tripId;
 
+  /// Where the pump was, if it was captured. Collected now, mapped later.
+  double? lat;
+  double? lon;
+  double? locAccuracy; // metres, as reported by the fix
+
   FillUp({
     required this.id,
     required this.vehicleId,
@@ -59,9 +64,14 @@ class FillUp {
     this.partial = false,
     this.note,
     this.tripId,
+    this.lat,
+    this.lon,
+    this.locAccuracy,
   });
 
   double get cost => gallons * pricePerGallon;
+
+  bool get hasLocation => lat != null && lon != null;
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -74,6 +84,9 @@ class FillUp {
         'partial': partial,
         'note': note,
         'tripId': tripId,
+        'lat': lat,
+        'lon': lon,
+        'locAccuracy': locAccuracy,
       };
 
   factory FillUp.fromJson(Map<String, dynamic> j) => FillUp(
@@ -87,6 +100,9 @@ class FillUp {
         partial: (j['partial'] as bool?) ?? false,
         note: j['note'] as String?,
         tripId: j['tripId'] as String?,
+        lat: (j['lat'] as num?)?.toDouble(),
+        lon: (j['lon'] as num?)?.toDouble(),
+        locAccuracy: (j['locAccuracy'] as num?)?.toDouble(),
       );
 }
 

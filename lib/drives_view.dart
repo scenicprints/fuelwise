@@ -1,10 +1,12 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 
 import 'models.dart';
 import 'store.dart';
+import 'ui/theme.dart';
+import 'ui/widgets.dart';
 
+/// Drives logged automatically from the OBD dongle: the only place in the app
+/// where the MPG is measured rather than worked out from the pump.
 class DrivesView extends StatelessWidget {
   const DrivesView({super.key});
 
@@ -14,181 +16,124 @@ class DrivesView extends StatelessWidget {
     final drives = store.currentDrives;
     final stats = store.driveStatsFor(store.currentVehicleId!);
 
-    if (drives.isEmpty) return _empty(context);
+    if (drives.isEmpty) {
+      return const EmptyState(
+        icon: Icons.bluetooth_searching,
+        title: 'No drives logged yet',
+        body: 'Plug in the OBD dongle and drive. FuelWise records each trip '
+            'leg and works out what your car really does in town versus out '
+            'on the highway.',
+        colour: Fw.sky,
+      );
+    }
 
+    var i = 0;
     return ListView(
-      padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
+      padding: Fw.pagePad,
       children: [
-        _cityHighwayCard(context, stats),
-        const SizedBox(height: 12),
+        Stagger(index: i++, child: _realMpg(context, stats)),
         if (stats.mpgSeries.length >= 2) ...[
-          _trendCard(context, stats),
-          const SizedBox(height: 12),
+          const SizedBox(height: Fw.gap),
+          Stagger(index: i++, child: _trend(context, stats)),
         ],
-        ..._frequentSection(context, drives),
-        Text('Recent drives',
-            style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: 8),
-        for (final d in drives) _driveCard(context, d),
+        ..._regularSection(context, drives),
+        const SectionHeader('Recent drives'),
+        for (final d in drives)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: _DriveCard(drive: d),
+          ),
       ],
     );
   }
 
-  Widget _empty(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text('📈', style: TextStyle(fontSize: 56)),
-            const SizedBox(height: 12),
-            Text('No drives logged yet',
-                style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 6),
-            Text(
-              'Connect the OBD dongle (🔵 top bar) and drive. FuelWise logs each '
-              'drive and works out your real city vs highway MPG.',
-              textAlign: TextAlign.center,
-              style: Theme.of(context)
-                  .textTheme
-                  .bodyMedium
-                  ?.copyWith(color: cs.outline),
-            ),
-          ],
-        ),
+  Widget _realMpg(BuildContext context, DriveStats s) {
+    return GlassCard(
+      glow: Fw.sky,
+      gradient: Fw.sheet,
+      padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(children: [
+            const Expanded(child: Text('Your real MPG', style: Fw.title)),
+            FwPill('${s.count} drive${s.count == 1 ? '' : 's'}',
+                colour: Fw.dim),
+          ]),
+          const SizedBox(height: 20),
+          Row(children: [
+            _big('City', s.cityMpg, Icons.location_city, Fw.teal),
+            Container(width: 1, height: 46, color: Fw.hairline),
+            _big('Highway', s.highwayMpg, Icons.straighten, Fw.violet),
+          ]),
+          const SizedBox(height: 22),
+          SplitBar(
+            a: s.cityMiles,
+            b: s.highwayMiles,
+            labelA: '${s.cityMiles.toStringAsFixed(0)} mi city',
+            labelB: '${s.highwayMiles.toStringAsFixed(0)} mi highway',
+          ),
+          const SizedBox(height: 18),
+          Row(children: [
+            const Text('Overall', style: Fw.body),
+            const Spacer(),
+            Text(s.overallMpg == null ? '–' : '${mpg1(s.overallMpg)} mpg',
+                style: Fw.display(18, color: Fw.mint)),
+          ]),
+        ],
       ),
     );
   }
 
-  Widget _cityHighwayCard(BuildContext context, DriveStats s) {
-    final cs = Theme.of(context).colorScheme;
-    Widget big(String label, double? mpg, IconData icon) => Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(children: [
-                Icon(icon, size: 16, color: cs.primary),
-                const SizedBox(width: 6),
-                Text(label, style: TextStyle(color: cs.outline, fontSize: 13)),
-              ]),
-              const SizedBox(height: 6),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.baseline,
-                textBaseline: TextBaseline.alphabetic,
-                children: [
-                  Text(mpg == null ? '–' : mpg.toStringAsFixed(1),
-                      style: const TextStyle(
-                          fontSize: 28, fontWeight: FontWeight.bold)),
-                  const SizedBox(width: 4),
-                  Text('mpg',
-                      style: TextStyle(color: cs.outline, fontSize: 13)),
-                ],
-              ),
-            ],
-          ),
-        );
-
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
+  Widget _big(String label, double? mpg, IconData icon, Color colour) =>
+      Expanded(
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Your real MPG',
-                style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 12),
-            Row(children: [
-              big('City', s.cityMpg, Icons.location_city),
-              big('Highway', s.highwayMpg, Icons.speed),
+            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              Icon(icon, size: 13, color: colour),
+              const SizedBox(width: 6),
+              Text(label.toUpperCase(), style: Fw.label),
             ]),
-            const Divider(height: 24),
+            const SizedBox(height: 9),
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
               children: [
-                Text('Overall ${mpg1(s.overallMpg)} mpg',
-                    style: const TextStyle(fontWeight: FontWeight.w600)),
-                Text(
-                    '${s.cityMiles.toStringAsFixed(0)} city / '
-                    '${s.highwayMiles.toStringAsFixed(0)} hwy mi',
-                    style: TextStyle(color: cs.outline, fontSize: 13)),
+                AnimatedCount(
+                  value: mpg,
+                  format: (v) => v.toStringAsFixed(1),
+                  style: Fw.display(30, color: colour),
+                ),
+                const SizedBox(width: 4),
+                Text('mpg',
+                    style: const TextStyle(color: Fw.faint, fontSize: 11.5)),
               ],
             ),
           ],
         ),
-      ),
-    );
-  }
+      );
 
-  Widget _trendCard(BuildContext context, DriveStats s) {
-    final cs = Theme.of(context).colorScheme;
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
+  Widget _trend(BuildContext context, DriveStats s) => GlassCard(
+        padding: const EdgeInsets.fromLTRB(16, 18, 16, 18),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('MPG trend',
-                style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 12),
-            SizedBox(
-              height: 140,
-              child: CustomPaint(
-                painter: _SparkPainter(
-                    data: s.mpgSeries, line: cs.primary, axis: cs.outlineVariant),
-                child: const SizedBox.expand(),
-              ),
+            const Text('MPG per drive', style: Fw.title),
+            const SizedBox(height: 14),
+            AreaChart(
+              data: s.mpgSeries,
+              from: Fw.cyan,
+              to: Fw.violet,
+              caption: 'oldest to newest',
             ),
-            const SizedBox(height: 4),
-            Text('mpg per drive (oldest → newest)',
-                style: TextStyle(color: cs.outline, fontSize: 12)),
           ],
         ),
-      ),
-    );
-  }
+      );
 
-  Widget _driveCard(BuildContext context, Drive d) {
-    final cs = Theme.of(context).colorScheme;
-    final mpgText = d.mpg == null
-        ? 'mostly electric ⚡'
-        : '${d.mpg!.toStringAsFixed(1)} mpg';
-    final batt = (d.minBattery != null && d.maxBattery != null)
-        ? ' · charge ${d.minBattery!.toStringAsFixed(0)}–${d.maxBattery!.toStringAsFixed(0)}%'
-        : '';
-    return Card(
-      margin: const EdgeInsets.only(bottom: 8),
-      child: ListTile(
-        onTap: () => _showDriveDetail(context, d),
-        title: Row(
-          children: [
-            Expanded(
-              child: Text(
-                  '${fmtDate(d.start)} · ${d.miles.toStringAsFixed(1)} mi'),
-            ),
-            if (d.tripId != null)
-              Icon(Icons.route, size: 15, color: cs.primary),
-          ],
-        ),
-        subtitle: Text(
-          '${d.cityMiles.toStringAsFixed(0)} city / ${d.highwayMiles.toStringAsFixed(0)} hwy · '
-          '$mpgText$batt',
-          style: TextStyle(color: cs.outline, fontSize: 13),
-        ),
-        trailing: IconButton(
-          icon: const Icon(Icons.delete_outline),
-          onPressed: () => Store.instance.deleteDrive(d.id),
-        ),
-      ),
-    );
-  }
-
-  // Groups drives by destination (rounded end coordinate) to surface routes
-  // the user repeats — the foundation of "best route" learning.
-  List<Widget> _frequentSection(BuildContext context, List<Drive> drives) {
+  /// Drives that end in the same place, over and over — the raw material for
+  /// route suggestions later on.
+  List<Widget> _regularSection(BuildContext context, List<Drive> drives) {
     final groups = <String, List<Drive>>{};
     for (final d in drives) {
       if (d.endLat == null || d.endLon == null) continue;
@@ -199,23 +144,18 @@ class DrivesView extends StatelessWidget {
       ..sort((a, b) => b.length.compareTo(a.length));
     if (regular.isEmpty) return const [];
 
-    final cs = Theme.of(context).colorScheme;
     return [
-      Text('Your regular drives',
-          style: Theme.of(context).textTheme.titleMedium),
-      const SizedBox(height: 4),
-      Text(
-          'Same destination, driven repeatedly — route suggestions sharpen as '
-          'you log more.',
-          style: TextStyle(color: cs.outline, fontSize: 12)),
-      const SizedBox(height: 8),
-      for (final g in regular) _regularCard(context, g),
-      const SizedBox(height: 12),
+      const SectionHeader('Your regular drives',
+          caption: 'Same destination, driven again and again'),
+      for (final g in regular)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: _regularCard(context, g),
+        ),
     ];
   }
 
   Widget _regularCard(BuildContext context, List<Drive> g) {
-    final cs = Theme.of(context).colorScheme;
     double mi = 0, gal = 0;
     for (final d in g) {
       mi += d.miles;
@@ -223,126 +163,209 @@ class DrivesView extends StatelessWidget {
     }
     final avgMi = mi / g.length;
     final mpg = gal > 0.01 ? mi / gal : null;
-    return Card(
-      margin: const EdgeInsets.only(bottom: 8),
-      child: ListTile(
-        leading: const Icon(Icons.repeat),
-        title:
-            Text('Driven ${g.length}× · ~${avgMi.toStringAsFixed(0)} mi each'),
-        subtitle: Text(
-            mpg == null ? 'mostly electric ⚡' : 'avg ${mpg.toStringAsFixed(1)} mpg',
-            style: TextStyle(color: cs.outline, fontSize: 13)),
+    return GlassCard(
+      radius: 22,
+      padding: const EdgeInsets.fromLTRB(14, 14, 16, 14),
+      child: Row(
+        children: [
+          const GlowIcon(Icons.repeat, colour: Fw.violet, size: 42),
+          const SizedBox(width: 13),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Driven ${g.length}×',
+                    style: const TextStyle(
+                        fontSize: 15, fontWeight: FontWeight.w700)),
+                const SizedBox(height: 3),
+                Text('about ${avgMi.toStringAsFixed(0)} mi each time',
+                    style: Fw.small),
+              ],
+            ),
+          ),
+          Text(mpg == null ? 'EV ⚡' : '${mpg.toStringAsFixed(1)} mpg',
+              style: Fw.display(16, color: Fw.violet)),
+        ],
       ),
     );
   }
 }
 
-String _timeOfDay(DateTime d) {
-  final h = d.hour % 12 == 0 ? 12 : d.hour % 12;
-  final ap = d.hour < 12 ? 'AM' : 'PM';
-  return '$h:${d.minute.toString().padLeft(2, '0')} $ap';
+class _DriveCard extends StatelessWidget {
+  final Drive drive;
+  const _DriveCard({required this.drive});
+
+  @override
+  Widget build(BuildContext context) {
+    final d = drive;
+    final mpgText =
+        d.mpg == null ? 'electric' : '${d.mpg!.toStringAsFixed(1)} mpg';
+    return GlassCard(
+      radius: 22,
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+      onTap: () => _showDriveDetail(context, d),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text('${fmtDate(d.start)} · ${fmtTime(d.start)}',
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        fontSize: 15, fontWeight: FontWeight.w700)),
+              ),
+              if (d.tripId != null) ...[
+                const Icon(Icons.route, size: 15, color: Fw.mint),
+                const SizedBox(width: 8),
+              ],
+              Text('${d.miles.toStringAsFixed(1)} mi',
+                  style: Fw.display(17, color: Fw.sky)),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(children: [
+            Expanded(
+              child: Text(
+                '${d.cityMiles.toStringAsFixed(0)} city · '
+                '${d.highwayMiles.toStringAsFixed(0)} hwy · $mpgText',
+                style: Fw.small,
+              ),
+            ),
+            Text(duration(d.minutes / 60),
+                style: const TextStyle(color: Fw.faint, fontSize: 12)),
+          ]),
+        ],
+      ),
+    );
+  }
 }
 
 void _showDriveDetail(BuildContext context, Drive d) {
-  showModalBottomSheet<void>(
-    context: context,
-    showDragHandle: true,
-    useSafeArea: true,
-    builder: (context) {
-      final cs = Theme.of(context).colorScheme;
-      Widget row(String k, String v) => Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(k, style: TextStyle(color: cs.outline)),
-                Flexible(
-                  child: Text(v,
-                      textAlign: TextAlign.right,
-                      style: const TextStyle(fontWeight: FontWeight.w600)),
-                ),
-              ],
+  fwSheet<void>(
+    context,
+    SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 30),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(children: [
+            const GlowIcon(Icons.navigation_outlined, colour: Fw.sky),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(fmtDate(d.start),
+                      style: Theme.of(context).textTheme.titleLarge),
+                  const SizedBox(height: 3),
+                  Text(
+                      '${fmtTime(d.start)} → ${fmtTime(d.end)}'
+                      '${d.tripId != null ? ' · part of a trip' : ''}',
+                      style: Fw.small),
+                ],
+              ),
             ),
-          );
-      String seg(double mi, double? mpg) =>
-          '${mi.toStringAsFixed(1)} mi · ${mpg == null ? 'electric ⚡' : '${mpg.toStringAsFixed(1)} mpg'}';
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('${fmtDate(d.start)} · ${_timeOfDay(d.start)}',
-                style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 12),
-            row('Distance', '${d.miles.toStringAsFixed(1)} mi'),
-            row('Duration', duration(d.minutes / 60.0)),
-            row('Avg speed', '${d.avgMph.toStringAsFixed(0)} mph'),
-            const Divider(height: 24),
-            row('City', seg(d.cityMiles, d.cityMpg)),
-            row('Highway', seg(d.highwayMiles, d.highwayMpg)),
-            row('Overall',
-                d.mpg == null ? 'mostly electric ⚡' : '${d.mpg!.toStringAsFixed(1)} mpg'),
-            const Divider(height: 24),
-            row('Fuel used', '${d.gallons.toStringAsFixed(2)} gal'),
-            if (d.route.isNotEmpty)
-              row('Route', '${d.route.length} GPS points'),
-            if (d.minBattery != null && d.maxBattery != null)
-              row('Battery charge',
-                  '${d.minBattery!.toStringAsFixed(0)}–${d.maxBattery!.toStringAsFixed(0)}%'),
+          ]),
+          const SizedBox(height: 20),
+          GlassCard(
+            gradient: Fw.sheet,
+            glow: Fw.sky,
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+            child: Row(children: [
+              _detailHero('Distance', d.miles.toStringAsFixed(1), 'mi'),
+              _detailHero(
+                  'Efficiency',
+                  d.mpg == null ? 'EV' : d.mpg!.toStringAsFixed(1),
+                  d.mpg == null ? '' : 'mpg'),
+              _detailHero('Time', duration(d.minutes / 60), ''),
+            ]),
+          ),
+          if (d.miles > 0.05) ...[
+            const SizedBox(height: Fw.gap),
+            GlassCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('How it split', style: Fw.title),
+                  const SizedBox(height: 16),
+                  SplitBar(
+                    a: d.cityMiles,
+                    b: d.highwayMiles,
+                    labelA: '${d.cityMiles.toStringAsFixed(1)} mi city'
+                        '${d.cityMpg == null ? '' : ' · ${mpg1(d.cityMpg)} mpg'}',
+                    labelB: '${d.highwayMiles.toStringAsFixed(1)} mi hwy'
+                        '${d.highwayMpg == null ? '' : ' · ${mpg1(d.highwayMpg)} mpg'}',
+                  ),
+                ],
+              ),
+            ),
           ],
-        ),
-      );
-    },
+          const SectionHeader('Detail'),
+          GlassCard(
+            padding: const EdgeInsets.fromLTRB(18, 10, 18, 12),
+            child: Column(children: [
+              KV('Average speed', '${d.avgMph.toStringAsFixed(0)} mph'),
+              KV('Fuel used', '${d.gallons.toStringAsFixed(2)} gal'),
+              if (d.route.isNotEmpty)
+                KV('Route recorded', '${d.route.length} GPS points'),
+              if (d.minBattery != null && d.maxBattery != null)
+                KV('Battery charge',
+                    '${d.minBattery!.toStringAsFixed(0)}–${d.maxBattery!.toStringAsFixed(0)}%'),
+            ]),
+          ),
+          const SizedBox(height: 22),
+          GradientButton(
+            label: 'Close',
+            onPressed: () => Navigator.of(context).pop(),
+          ),
+          const SizedBox(height: 4),
+          TextButton.icon(
+            onPressed: () async {
+              final ok = await fwConfirm(
+                context,
+                title: 'Delete this drive?',
+                body: 'It comes out of your city and highway MPG, and out of '
+                    'any trip it counted toward.',
+                confirm: 'Delete',
+                destructive: true,
+              );
+              if (ok) {
+                Store.instance.deleteDrive(d.id);
+                if (context.mounted) Navigator.of(context).pop();
+              }
+            },
+            icon: const Icon(Icons.delete_outline, size: 19),
+            label: const Text('Delete drive'),
+            style: TextButton.styleFrom(foregroundColor: Fw.rose),
+          ),
+        ],
+      ),
+    ),
   );
 }
 
-class _SparkPainter extends CustomPainter {
-  final List<double> data;
-  final Color line;
-  final Color axis;
-  _SparkPainter({required this.data, required this.line, required this.axis});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (data.length < 2) return;
-    const pad = 8.0;
-    final w = size.width - pad * 2;
-    final h = size.height - pad * 2;
-    var minV = data.reduce(math.min);
-    var maxV = data.reduce(math.max);
-    if (maxV - minV < 1) {
-      maxV += 1;
-      minV -= 1;
-    }
-    final range = maxV - minV;
-
-    canvas.drawLine(Offset(pad, size.height - pad),
-        Offset(size.width - pad, size.height - pad), Paint()..color = axis);
-
-    Offset at(int i) => Offset(
-          pad + w * (i / (data.length - 1)),
-          pad + h * (1 - (data[i] - minV) / range),
-        );
-
-    final path = Path()..moveTo(at(0).dx, at(0).dy);
-    for (var i = 1; i < data.length; i++) {
-      path.lineTo(at(i).dx, at(i).dy);
-    }
-    canvas.drawPath(
-      path,
-      Paint()
-        ..color = line
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.5
-        ..strokeJoin = StrokeJoin.round,
+Widget _detailHero(String label, String value, String unit) => Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label.toUpperCase(), style: Fw.label),
+          const SizedBox(height: 8),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              Flexible(
+                child: Text(value,
+                    overflow: TextOverflow.ellipsis, style: Fw.display(22)),
+              ),
+              if (unit.isNotEmpty) ...[
+                const SizedBox(width: 3),
+                Text(unit,
+                    style: const TextStyle(color: Fw.faint, fontSize: 11)),
+              ],
+            ],
+          ),
+        ],
+      ),
     );
-    final dot = Paint()..color = line;
-    for (var i = 0; i < data.length; i++) {
-      canvas.drawCircle(at(i), 3, dot);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _SparkPainter old) => old.data != data;
-}

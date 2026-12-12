@@ -4,9 +4,14 @@ import 'package:flutter/material.dart';
 
 import 'models.dart';
 import 'store.dart';
+import 'ui/theme.dart';
+import 'ui/widgets.dart';
 
+/// The instrument panel. One big number you can read at arm's length, then
+/// everything else in descending order of how often it actually gets looked at.
 class DashboardView extends StatefulWidget {
-  const DashboardView({super.key});
+  final ValueChanged<int>? onGo;
+  const DashboardView({super.key, this.onGo});
 
   @override
   State<DashboardView> createState() => _DashboardViewState();
@@ -21,215 +26,360 @@ class _DashboardViewState extends State<DashboardView> {
     final vehicle = store.currentVehicle;
     final fills = store.currentFillups;
     final stats = store.statsFor(vehicle.id);
+    final trip = store.activeTrip;
 
     if (fills.isEmpty) {
-      return _empty(context);
+      return EmptyState(
+        icon: Icons.local_gas_station_outlined,
+        title: 'Nothing to measure yet',
+        body: 'Log your first fill-up and FuelWise starts working out your real '
+            'MPG, what a mile costs you, and where your money goes.',
+        action: GradientButton(
+          label: 'Log a fill-up',
+          icon: Icons.add,
+          expand: false,
+          onPressed: () => widget.onGo?.call(1),
+        ),
+      );
     }
 
+    var i = 0;
     return ListView(
-      padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
+      padding: Fw.pagePad,
       children: [
-        _statGrid(context, stats),
-        const SizedBox(height: 12),
-        _trendCard(context, stats),
-        const SizedBox(height: 12),
-        _randomStatCard(context, vehicle, fills, stats),
-        const SizedBox(height: 12),
-        _quickNumbers(context, stats),
+        if (trip != null)
+          Stagger(index: i++, child: _TripStrip(trip: trip, onGo: widget.onGo)),
+        if (trip != null) const SizedBox(height: Fw.gap),
+        Stagger(index: i++, child: _hero(context, vehicle, stats)),
+        const SizedBox(height: Fw.gap),
+        Stagger(index: i++, child: _tiles(context, stats)),
+        const SizedBox(height: Fw.gap),
+        Stagger(index: i++, child: _trend(context, stats)),
+        const SizedBox(height: Fw.gap),
+        Stagger(index: i++, child: _spend(context, fills)),
+        const SizedBox(height: Fw.gap),
+        Stagger(index: i++, child: _fact(context, vehicle, fills, stats)),
+        const SizedBox(height: Fw.gap),
+        Stagger(index: i++, child: _numbers(context, stats)),
       ],
     );
   }
 
-  Widget _empty(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text('📊', style: TextStyle(fontSize: 56)),
-            const SizedBox(height: 12),
-            Text('No data yet', style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 6),
-            Text(
-              'Add a few fill-ups on the Log tab and your efficiency, trends, '
-              'and stats show up here.',
-              textAlign: TextAlign.center,
-              style: Theme.of(context)
-                  .textTheme
-                  .bodyMedium
-                  ?.copyWith(color: cs.outline),
+  // ---- hero gauge -----------------------------------------------------------
+
+  Widget _hero(BuildContext context, Vehicle v, VehicleStats s) {
+    final avg = s.avgMpg;
+    // Scale the dial to the car rather than to a fixed 60 — a hybrid at 48 and
+    // a truck at 17 should both use most of the sweep.
+    final ceiling = avg == null
+        ? 60.0
+        : math.max(20.0, (avg * 1.45 / 10).ceilToDouble() * 10);
+    final range = (avg != null && v.tankGallons != null)
+        ? avg * v.tankGallons!
+        : null;
+
+    return GlassCard(
+      glow: Fw.teal,
+      gradient: Fw.sheet,
+      padding: const EdgeInsets.fromLTRB(18, 20, 18, 20),
+      child: Column(
+        children: [
+          Center(
+            child: GaugeRing(
+              value: avg,
+              max: ceiling,
+              caption: 'average mpg',
+              size: 244,
             ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _statGrid(BuildContext context, VehicleStats s) {
-    return GridView.count(
-      crossAxisCount: 2,
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      mainAxisSpacing: 10,
-      crossAxisSpacing: 10,
-      childAspectRatio: 1.7,
-      children: [
-        _statTile(context, 'Avg efficiency', mpg1(s.avgMpg), 'mpg'),
-        _statTile(context, 'Cost / mile',
-            s.costPerMile == null ? '–' : money(s.costPerMile!), ''),
-        _statTile(context, 'Last fill', mpg1(s.lastMpg), 'mpg'),
-        _statTile(context, 'Total spent', money(s.totalSpent), ''),
-      ],
-    );
-  }
-
-  Widget _statTile(BuildContext context, String label, String value,
-      String unit) {
-    final cs = Theme.of(context).colorScheme;
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(label,
-                style: TextStyle(color: cs.outline, fontSize: 13)),
-            const SizedBox(height: 6),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
-              children: [
-                Flexible(
-                  child: Text(value,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                          fontSize: 26, fontWeight: FontWeight.bold)),
-                ),
-                if (unit.isNotEmpty) ...[
-                  const SizedBox(width: 4),
-                  Text(unit,
-                      style: TextStyle(color: cs.outline, fontSize: 13)),
-                ],
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _trendCard(BuildContext context, VehicleStats s) {
-    final cs = Theme.of(context).colorScheme;
-    final series = s.mpgSeries;
-
-    Widget body;
-    if (series.length < 2) {
-      body = SizedBox(
-        height: 120,
-        child: Center(
-          child: Text('Log a couple more fill-ups to see your trend.',
-              style: TextStyle(color: cs.outline)),
-        ),
-      );
-    } else {
-      body = SizedBox(
-        height: 160,
-        child: CustomPaint(
-          painter: _MpgChartPainter(
-            data: series,
-            line: cs.primary,
-            fill: cs.primary.withValues(alpha: 0.15),
-            dot: cs.primary,
-            axis: cs.outlineVariant,
-            label: cs.outline,
           ),
-          child: const SizedBox.expand(),
-        ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Expanded(
+                child: _mini(
+                  'Last tank',
+                  mpg1(s.lastMpg),
+                  'mpg',
+                  trend: _trendPill(s),
+                ),
+              ),
+              Container(width: 1, height: 38, color: Fw.hairline),
+              Expanded(
+                child: _mini(
+                  'Range on a tank',
+                  range == null ? '–' : range.toStringAsFixed(0),
+                  'mi',
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _mini(String label, String value, String unit, {Widget? trend}) =>
+      Column(
+        children: [
+          Text(label.toUpperCase(), style: Fw.label),
+          const SizedBox(height: 7),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              Text(value, style: Fw.display(21)),
+              const SizedBox(width: 3),
+              Text(unit, style: const TextStyle(color: Fw.faint, fontSize: 11)),
+              if (trend != null) ...[const SizedBox(width: 7), trend],
+            ],
+          ),
+        ],
+      );
+
+  /// Last tank against the running average — the number people actually argue
+  /// with themselves about at the pump.
+  Widget? _trendPill(VehicleStats s) {
+    final last = s.lastMpg, avg = s.avgMpg;
+    if (last == null || avg == null || avg <= 0 || s.mpgSeries.length < 2) {
+      return null;
+    }
+    final pct = (last - avg) / avg * 100;
+    if (pct.abs() < 1) return null;
+    final up = pct > 0;
+    return FwPill(
+      '${up ? '+' : ''}${pct.toStringAsFixed(0)}%',
+      colour: up ? Fw.mint : Fw.amber,
+      icon: up ? Icons.trending_up : Icons.trending_down,
+    );
+  }
+
+  // ---- stat tiles -----------------------------------------------------------
+
+  Widget _tiles(BuildContext context, VehicleStats s) {
+    return Column(
+      children: [
+        Row(children: [
+          Expanded(
+            child: StatTile(
+              label: 'Cost / mile',
+              value: s.costPerMile,
+              format: (v) => '\$${v.toStringAsFixed(2)}',
+              icon: Icons.attach_money,
+              colour: Fw.amber,
+            ),
+          ),
+          const SizedBox(width: Fw.gap),
+          Expanded(
+            child: StatTile(
+              label: 'Avg price',
+              value: s.avgPricePerGallon,
+              format: (v) => '\$${v.toStringAsFixed(2)}',
+              unit: '/gal',
+              icon: Icons.local_offer_outlined,
+              colour: Fw.amber,
+            ),
+          ),
+        ]),
+        const SizedBox(height: Fw.gap),
+        Row(children: [
+          Expanded(
+            child: StatTile(
+              label: 'Total spent',
+              value: s.totalSpent,
+              format: (v) => '\$${v.toStringAsFixed(0)}',
+              icon: Icons.account_balance_wallet_outlined,
+              colour: Fw.mint,
+            ),
+          ),
+          const SizedBox(width: Fw.gap),
+          Expanded(
+            child: StatTile(
+              label: 'Distance',
+              value: s.totalMiles,
+              format: (v) => v.toStringAsFixed(0),
+              unit: 'mi',
+              icon: Icons.straighten,
+              colour: Fw.mint,
+            ),
+          ),
+        ]),
+      ],
+    );
+  }
+
+  // ---- trend ----------------------------------------------------------------
+
+  Widget _trend(BuildContext context, VehicleStats s) {
+    final series = s.mpgSeries;
+    Widget? badge;
+    if (series.length >= 2 && series.first > 0) {
+      final pct = (series.last - series.first) / series.first * 100;
+      final up = pct >= 0;
+      badge = FwPill(
+        '${up ? '+' : ''}${pct.toStringAsFixed(0)}% overall',
+        colour: up ? Fw.mint : Fw.amber,
+        icon: up ? Icons.north_east : Icons.south_east,
       );
     }
 
-    String trend = '—';
-    if (series.length >= 2) {
-      final delta = series.last - series.first;
-      final pct = series.first == 0 ? 0 : (delta / series.first) * 100;
-      trend = '${delta >= 0 ? '▲' : '▼'} ${pct.abs().toStringAsFixed(0)}%';
-    }
+    return GlassCard(
+      padding: const EdgeInsets.fromLTRB(16, 18, 16, 18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(children: [
+            const Expanded(
+                child: Text('Efficiency trend', style: Fw.title)),
+            if (badge != null) badge,
+          ]),
+          const SizedBox(height: 14),
+          AreaChart(
+            data: series,
+            caption: series.length < 2
+                ? null
+                : 'mpg per full tank · oldest to newest',
+          ),
+        ],
+      ),
+    );
+  }
 
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+  // ---- monthly spend --------------------------------------------------------
+
+  Widget _spend(BuildContext context, List<FillUp> fills) {
+    final months = _lastMonths(fills, 6);
+    final peak = months.fold<double>(
+        0, (m, e) => e.total > m ? e.total : m);
+    final spent = months.fold<double>(0, (m, e) => m + e.total);
+
+    return GlassCard(
+      padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(children: [
+            const Expanded(child: Text('Fuel spending', style: Fw.title)),
+            Text('${money(spent)} / 6 mo',
+                style: const TextStyle(
+                    color: Fw.dim, fontSize: 12.5, fontWeight: FontWeight.w600)),
+          ]),
+          const SizedBox(height: 18),
+          SizedBox(
+            height: 112,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                Text('Efficiency trend',
-                    style: Theme.of(context).textTheme.titleMedium),
-                if (series.length >= 2)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: cs.secondaryContainer,
-                      borderRadius: BorderRadius.circular(8),
+                for (var i = 0; i < months.length; i++)
+                  Expanded(
+                    child: _bar(
+                      months[i],
+                      peak <= 0 ? 0 : months[i].total / peak,
+                      i == months.length - 1,
                     ),
-                    child: Text(trend,
-                        style: TextStyle(
-                            color: cs.onSecondaryContainer,
-                            fontWeight: FontWeight.w600,
-                            fontSize: 12)),
                   ),
               ],
             ),
-            const SizedBox(height: 12),
-            body,
-            const SizedBox(height: 4),
-            Text('mpg per fill-up',
-                style: TextStyle(color: cs.outline, fontSize: 12)),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
 
-  Widget _randomStatCard(BuildContext context, Vehicle vehicle,
-      List<FillUp> fills, VehicleStats s) {
-    final cs = Theme.of(context).colorScheme;
+  Widget _bar(_Month m, double frac, bool current) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 5),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          Text(m.total <= 0 ? '' : money(m.total).replaceAll('.00', ''),
+              style: TextStyle(
+                  color: current ? Fw.mint : Fw.faint,
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w700)),
+          const SizedBox(height: 6),
+          TweenAnimationBuilder<double>(
+            tween: Tween(begin: 0, end: frac),
+            duration: const Duration(milliseconds: 900),
+            curve: Curves.easeOutCubic,
+            builder: (context, f, _) => Container(
+              height: math.max(4, 68 * f),
+              decoration: BoxDecoration(
+                gradient: current
+                    ? Fw.accent
+                    : LinearGradient(colors: [
+                        Fw.teal.withValues(alpha: 0.45),
+                        Fw.sky.withValues(alpha: 0.30),
+                      ]),
+                borderRadius: BorderRadius.circular(6),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(m.label,
+              style: TextStyle(
+                  color: current ? Fw.text : Fw.faint,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600)),
+        ],
+      ),
+    );
+  }
+
+  List<_Month> _lastMonths(List<FillUp> fills, int count) {
+    final now = DateTime.now();
+    final out = <_Month>[];
+    for (var k = count - 1; k >= 0; k--) {
+      final m = DateTime(now.year, now.month - k);
+      final total = fills
+          .where((f) => f.date.year == m.year && f.date.month == m.month)
+          .fold<double>(0, (sum, f) => sum + f.cost);
+      out.add(_Month(_monthLabel(m), total));
+    }
+    return out;
+  }
+
+  static String _monthLabel(DateTime d) =>
+      const ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'][
+          d.month - 1];
+
+  // ---- fun fact -------------------------------------------------------------
+
+  Widget _fact(BuildContext context, Vehicle vehicle, List<FillUp> fills,
+      VehicleStats s) {
     final facts = _funFacts(vehicle, fills, s);
     final fact = facts.isEmpty
-        ? 'Keep logging — fun stats appear as your history grows.'
+        ? 'Keep logging — the odd stats show up as your history grows.'
         : facts[math.Random(_statSeed).nextInt(facts.length)];
 
-    return Card(
-      margin: EdgeInsets.zero,
-      color: cs.primaryContainer,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Row(
-          children: [
-            const Text('💡', style: TextStyle(fontSize: 28)),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Text(fact,
-                  style: TextStyle(
-                      color: cs.onPrimaryContainer,
-                      fontSize: 15,
-                      height: 1.3)),
-            ),
-            IconButton(
-              tooltip: 'Another stat',
-              onPressed: () => setState(
-                  () => _statSeed = DateTime.now().microsecondsSinceEpoch),
-              icon: Icon(Icons.casino_outlined, color: cs.onPrimaryContainer),
-            ),
-          ],
-        ),
+    return GlassCard(
+      glow: Fw.violet,
+      border: Fw.violet.withValues(alpha: 0.25),
+      gradient: LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [
+          Fw.violet.withValues(alpha: 0.16),
+          Fw.violet.withValues(alpha: 0.04),
+        ],
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const GlowIcon(Icons.auto_awesome, colour: Fw.violet),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Text(fact,
+                style: const TextStyle(
+                    color: Fw.text, fontSize: 14.5, height: 1.4)),
+          ),
+          IconButton(
+            tooltip: 'Another one',
+            onPressed: () => setState(
+                () => _statSeed = DateTime.now().microsecondsSinceEpoch),
+            icon: const Icon(Icons.refresh, color: Fw.violet, size: 20),
+          ),
+        ],
       ),
     );
   }
@@ -252,16 +402,16 @@ class _DashboardViewState extends State<DashboardView> {
       final aroundEarth = s.totalMiles / 24901.0 * 100;
       if (aroundEarth >= 1) {
         facts.add(
-            "That's ${aroundEarth.toStringAsFixed(1)}% of the way around the Earth. 🌍");
+            "That's ${aroundEarth.toStringAsFixed(1)}% of the way around the Earth.");
       }
     }
     if (s.avgMpg != null && tank != null && tank > 0) {
       facts.add(
-          'At ${mpg1(s.avgMpg)} mpg, a full tank takes you ~${(s.avgMpg! * tank).toStringAsFixed(0)} miles.');
+          'At ${mpg1(s.avgMpg)} mpg, a full tank takes you about ${(s.avgMpg! * tank).toStringAsFixed(0)} miles.');
     }
     if (s.costPerMile != null) {
       facts.add(
-          'A 100-mile trip costs you about ${money(s.costPerMile! * 100)} in fuel.');
+          'A 100-mile trip costs you roughly ${money(s.costPerMile! * 100)} in fuel.');
     }
     if (s.avgPricePerGallon != null) {
       facts.add(
@@ -270,7 +420,7 @@ class _DashboardViewState extends State<DashboardView> {
     if (s.mpgSeries.isNotEmpty) {
       final best = s.mpgSeries.reduce(math.max);
       final worst = s.mpgSeries.reduce(math.min);
-      facts.add('Your best tank hit ${best.toStringAsFixed(1)} mpg. 🏆');
+      facts.add('Your best tank hit ${best.toStringAsFixed(1)} mpg.');
       if (s.mpgSeries.length > 1) {
         facts.add('Thirstiest tank: ${worst.toStringAsFixed(1)} mpg.');
       }
@@ -280,147 +430,91 @@ class _DashboardViewState extends State<DashboardView> {
       facts.add(
           'Cheapest gas you found: ${money(prices.reduce(math.min))}/gal. Priciest: ${money(prices.reduce(math.max))}/gal.');
     }
-    // spend per month
     if (fills.length >= 2 && s.totalSpent > 0) {
       final dates = fills.map((f) => f.date).toList()..sort();
       final days = dates.last.difference(dates.first).inDays;
       if (days >= 20) {
-        final perMonth = s.totalSpent / (days / 30.0);
-        facts.add('You spend about ${money(perMonth)} a month on fuel.');
+        facts.add(
+            'You spend about ${money(s.totalSpent / (days / 30.0))} a month on fuel.');
       }
     }
     return facts;
   }
 
-  Widget _quickNumbers(BuildContext context, VehicleStats s) {
-    final cs = Theme.of(context).colorScheme;
-    Widget row(String k, String val) => Padding(
-          padding: const EdgeInsets.symmetric(vertical: 6),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(k, style: TextStyle(color: cs.outline)),
-              Text(val, style: const TextStyle(fontWeight: FontWeight.w600)),
-            ],
-          ),
-        );
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
+  // ---- quick numbers --------------------------------------------------------
+
+  Widget _numbers(BuildContext context, VehicleStats s) => GlassCard(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Quick numbers',
-                style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 6),
-            row('Total distance', '${s.totalMiles.toStringAsFixed(0)} mi'),
-            row('Total fuel',
-                '${s.totalGallonsAll.toStringAsFixed(1)} gal'),
-            row('Avg price / gal',
-                s.avgPricePerGallon == null ? '–' : money(s.avgPricePerGallon!)),
-            row('Fill-ups logged', '${s.count}'),
+            const Text('Quick numbers', style: Fw.title),
+            const SizedBox(height: 8),
+            KV('Total distance', '${s.totalMiles.toStringAsFixed(0)} mi'),
+            KV('Total fuel', '${s.totalGallonsAll.toStringAsFixed(1)} gal'),
+            KV('Average price',
+                s.avgPricePerGallon == null
+                    ? '–'
+                    : '${money(s.avgPricePerGallon!)}/gal'),
+            KV('Fill-ups logged', '${s.count}'),
           ],
         ),
+      );
+}
+
+class _Month {
+  final String label;
+  final double total;
+  const _Month(this.label, this.total);
+}
+
+/// Live trip banner — only on screen while Trip mode is recording.
+class _TripStrip extends StatelessWidget {
+  final TripLog trip;
+  final ValueChanged<int>? onGo;
+  const _TripStrip({required this.trip, this.onGo});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Store.instance.tripStatsFor(trip);
+    return GlassCard(
+      onTap: () => onGo?.call(2),
+      glow: Fw.mint,
+      border: Fw.mint.withValues(alpha: 0.3),
+      gradient: LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [
+          Fw.mint.withValues(alpha: 0.18),
+          Fw.sky.withValues(alpha: 0.05),
+        ],
+      ),
+      child: Row(
+        children: [
+          const GlowIcon(Icons.route, colour: Fw.mint),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(trip.label,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        color: Fw.text,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700)),
+                const SizedBox(height: 3),
+                Text(
+                  '${duration(s.elapsedHours)} · '
+                  '${s.miles == null ? '0' : s.miles!.toStringAsFixed(0)} mi · '
+                  '${money(s.fuelSpend)}',
+                  style: Fw.small,
+                ),
+              ],
+            ),
+          ),
+          const Icon(Icons.chevron_right, color: Fw.dim),
+        ],
       ),
     );
   }
-}
-
-class _MpgChartPainter extends CustomPainter {
-  final List<double> data;
-  final Color line;
-  final Color fill;
-  final Color dot;
-  final Color axis;
-  final Color label;
-
-  _MpgChartPainter({
-    required this.data,
-    required this.line,
-    required this.fill,
-    required this.dot,
-    required this.axis,
-    required this.label,
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (data.length < 2) return;
-
-    const leftPad = 34.0;
-    const rightPad = 8.0;
-    const topPad = 10.0;
-    const bottomPad = 18.0;
-
-    final chartW = size.width - leftPad - rightPad;
-    final chartH = size.height - topPad - bottomPad;
-
-    double minV = data.reduce(math.min);
-    double maxV = data.reduce(math.max);
-    if (maxV - minV < 1) {
-      maxV += 1;
-      minV -= 1;
-    }
-    final range = maxV - minV;
-
-    final axisPaint = Paint()
-      ..color = axis
-      ..strokeWidth = 1;
-
-    // horizontal guide lines + y labels (min, mid, max)
-    final tp = TextPainter(textDirection: TextDirection.ltr);
-    for (var g = 0; g <= 2; g++) {
-      final v = minV + range * (g / 2);
-      final y = topPad + chartH * (1 - (v - minV) / range);
-      canvas.drawLine(
-          Offset(leftPad, y), Offset(size.width - rightPad, y), axisPaint);
-      tp.text = TextSpan(
-          text: v.toStringAsFixed(0),
-          style: TextStyle(color: label, fontSize: 10));
-      tp.layout();
-      tp.paint(canvas, Offset(leftPad - tp.width - 6, y - tp.height / 2));
-    }
-
-    Offset pointAt(int i) {
-      final x = leftPad + chartW * (i / (data.length - 1));
-      final y = topPad + chartH * (1 - (data[i] - minV) / range);
-      return Offset(x, y);
-    }
-
-    // fill under line
-    final fillPath = Path()..moveTo(leftPad, topPad + chartH);
-    for (var i = 0; i < data.length; i++) {
-      final p = pointAt(i);
-      fillPath.lineTo(p.dx, p.dy);
-    }
-    fillPath.lineTo(leftPad + chartW, topPad + chartH);
-    fillPath.close();
-    canvas.drawPath(fillPath, Paint()..color = fill);
-
-    // line
-    final linePath = Path()..moveTo(pointAt(0).dx, pointAt(0).dy);
-    for (var i = 1; i < data.length; i++) {
-      final p = pointAt(i);
-      linePath.lineTo(p.dx, p.dy);
-    }
-    canvas.drawPath(
-      linePath,
-      Paint()
-        ..color = line
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.5
-        ..strokeJoin = StrokeJoin.round,
-    );
-
-    // dots
-    final dotPaint = Paint()..color = dot;
-    for (var i = 0; i < data.length; i++) {
-      canvas.drawCircle(pointAt(i), 3, dotPaint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _MpgChartPainter old) =>
-      old.data != data || old.line != line;
 }
