@@ -15,8 +15,16 @@ Built in phases:
 - **Phase 1 — foundation:** multi-vehicle fuel log, dashboard + trends, manual
   trip planner, GitHub data-sync, and CI that builds the APK onto a GitHub Release.
 - **Phase 2 — Google Maps key:** live gas prices + fastest-vs-most-efficient routes.
-- **Phase 3 — OBD-II dongle (Vgate iCar Pro BLE):** live per-trip fuel, automatic
-  city/highway classification, and efficiency-aware route suggestions.
+- **Phase 3 — trip mode, a rebuilt UI, an app icon, and a location pin on
+  every fill-up.**
+
+An OBD-II dongle (Vgate iCar Pro BLE) was tried in phase 3 and **removed in
+0.25.0**: the Bluetooth link never worked reliably enough to trust the numbers
+it produced, and half-true data is worse than none. The Drives tab, the live
+gauges and the whole BLE stack went with it. What it used to supply — trip
+distance and city/highway MPG — now comes from the odometer readings you take
+at each end of a trip, which is slower to enter and considerably harder to get
+wrong.
 
 ## How it's built
 
@@ -67,26 +75,26 @@ Re-render it with `python tools/make_icon.py` from the repo root.
 ## Trip mode
 
 One switch on the **Trips** tab wraps a stretch of driving. While it is on,
-nothing about normal logging changes — a fill-up still lands in the fuel log, a
-drive still lands in the drive log — but each entry is also stamped with the
-running trip's id. A trip is therefore a *second view over real entries*, never
-a separate copy:
+nothing about normal logging changes — a fill-up still lands in the fuel log —
+but each entry is also stamped with the running trip's id. A trip is therefore
+a *second view over real entries*, never a separate copy:
 
-- **Logged twice, stored once.** `Store.addFillUp` / `Store.addDrive` stamp
-  `tripId` from `activeTripId`, so there is exactly one place where membership
-  is decided and no entry can drift out of sync with the main log.
+- **Logged twice, stored once.** `Store.addFillUp` stamps `tripId` from
+  `activeTripId`, so there is exactly one place where membership is decided and
+  no entry can drift out of sync with the main log.
 - **Deleting a trip never deletes data.** `deleteTripLog` (and *Discard* on a
-  running trip) clears the stamp and drops the `TripLog`; the fill-ups and
-  drives stay exactly where they were.
+  running trip) clears the stamp and drops the `TripLog`; the fill-ups stay
+  exactly where they were.
+- **Distance comes from the odometer**, read at the start and again at the end.
+  Both sheets ask for it and say what it buys you, and the running card warns
+  when the start reading was skipped — without it there is no trip distance and
+  no trip MPG, only time and money.
 - **Toggling off ends the trip and shows the stats** — distance, fuel spend,
-  trip MPG, time out, city/highway split, time moving vs stopped, average
-  speed, average pump price, fuel cost per mile, best leg, and the hybrid's
-  battery range. Past trips stay on the Trips tab, tap to reopen the summary.
-- **Distance comes from the odometer when it can.** Enter the reading at the
-  start and the end and the trip's mileage is exact; otherwise it is added up
-  from the OBD-logged drives. The summary says which figure it used.
-- **A drive still in progress is banked** into the trip before it closes, and
-  a trip in progress shows a chip in the app bar from every tab.
+  trip MPG, time out, gallons pumped, average pump price, fuel cost per mile
+  and spend per day. Past trips stay on the Trips tab, tap to reopen the
+  summary.
+- **A trip in progress shows a chip in the app bar** from every tab, so it is
+  never silently left running.
 
 ## Where you filled up
 

@@ -169,9 +169,13 @@ class FwPill extends StatelessWidget {
             Icon(icon, size: 13, color: fg),
             const SizedBox(width: 5),
           ],
-          Text(text,
-              style: TextStyle(
-                  color: fg, fontSize: 11.5, fontWeight: FontWeight.w700)),
+          Flexible(
+            child: Text(text,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                    color: fg, fontSize: 11.5, fontWeight: FontWeight.w700)),
+          ),
         ],
       ),
     );
@@ -963,9 +967,11 @@ class FwNavBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // The whole system inset, not a fraction of it: with edge-to-edge on,
+    // a three-button navigation bar is ~48dp and will happily draw over us.
     return Padding(
       padding: EdgeInsets.fromLTRB(
-          14, 0, 14, 10 + MediaQuery.of(context).viewPadding.bottom * 0.4),
+          14, 0, 14, 10 + MediaQuery.of(context).viewPadding.bottom),
       child: DecoratedBox(
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(26),

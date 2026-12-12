@@ -9,10 +9,7 @@ import 'dashboard_view.dart';
 import 'trips_view.dart';
 import 'trip_mode.dart';
 import 'stations_view.dart';
-import 'drives_view.dart';
 import 'settings_view.dart';
-import 'obd_view.dart';
-import 'obd_service.dart';
 import 'github_sync.dart';
 import 'google_service.dart';
 import 'update_checker.dart';
@@ -54,34 +51,19 @@ class HomeShell extends StatefulWidget {
   State<HomeShell> createState() => _HomeShellState();
 }
 
-class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
+class _HomeShellState extends State<HomeShell> {
   int _index = 0;
   bool _checkedUpdate = false;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_checkedUpdate) {
         _checkedUpdate = true;
         autoCheck(context);
       }
-      ObdService.instance.autoConnect();
     });
-  }
-
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    super.dispose();
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
-      ObdService.instance.autoConnect();
-    }
   }
 
   void _go(int i) {
@@ -123,7 +105,6 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                           LogView(),
                           TripsView(),
                           StationsView(),
-                          DrivesView(),
                         ],
                       ),
                     ),
@@ -144,9 +125,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                     Icons.local_gas_station, 'Log'),
                 FwNavItem(Icons.route_outlined, Icons.route, 'Trips',
                     dot: onTrip),
-                const FwNavItem(Icons.sell_outlined, Icons.sell, 'Gas'),
                 const FwNavItem(
-                    Icons.insights_outlined, Icons.insights, 'Drives'),
+                    Icons.sell_outlined, Icons.sell, 'Stations'),
               ],
             ),
           );
@@ -208,7 +188,6 @@ class _TopBar extends StatelessWidget {
     'Fuel log',
     'Trips',
     'Stations',
-    'Drives',
   ];
 
   @override
@@ -233,7 +212,6 @@ class _TopBar extends StatelessWidget {
               padding: const EdgeInsets.only(right: 4),
               child: _LiveTripChip(onTap: () => onGo(2)),
             ),
-          _ObdButton(),
           IconButton(
             tooltip: 'About & updates',
             icon: const Icon(Icons.more_horiz),
@@ -303,30 +281,6 @@ class _LiveTripChipState extends State<_LiveTripChip>
           ],
         ),
       ),
-    );
-  }
-}
-
-/// Bluetooth button that carries the dongle's state in its colour.
-class _ObdButton extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: ObdService.instance,
-      builder: (context, _) {
-        final s = ObdService.instance.status;
-        final live = s == ObdStatus.connected;
-        return IconButton(
-          tooltip: live ? 'OBD connected' : 'Live data (OBD)',
-          icon: Icon(
-            live ? Icons.bluetooth_connected : Icons.bluetooth,
-            color: live ? Fw.mint : Fw.dim,
-          ),
-          onPressed: () => Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => const ObdScreen()),
-          ),
-        );
-      },
     );
   }
 }
@@ -508,7 +462,7 @@ Future<void> _editVehicleDialog(BuildContext context, Vehicle v) async {
               context,
               title: 'Delete vehicle?',
               body:
-                  'Removes "${v.name}" along with its fill-ups, drives and trips.',
+                  'Removes "${v.name}" along with its fill-ups and trips.',
               confirm: 'Delete',
               destructive: true,
             );

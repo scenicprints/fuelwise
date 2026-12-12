@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import 'drive_logger.dart';
 import 'models.dart';
 import 'store.dart';
 import 'ui/theme.dart';
@@ -11,10 +10,12 @@ import 'ui/widgets.dart';
 /// Trip mode — one switch that wraps a stretch of driving.
 ///
 /// While it is on, nothing about normal logging changes: a fill-up still lands
-/// in the fuel log, a drive still lands in the drive log. Each one is also
-/// stamped with the running trip's id, so the trip is a second view over the
-/// same real entries. Switching the toggle off closes the trip and shows what
-/// it actually cost.
+/// in the fuel log exactly as before. It is also stamped with the running
+/// trip's id, so the trip is a second view over the same real entries.
+/// Switching the toggle off closes the trip and shows what it actually cost.
+///
+/// Distance comes from the odometer readings taken at each end, which is why
+/// both sheets ask for one and say what it buys you.
 
 // ---------------------------------------------------------------------------
 // The toggle card
@@ -78,10 +79,10 @@ class _TripModeCardState extends State<TripModeCard> {
           ),
           const SizedBox(height: 14),
           Text(
-            'Flip this on at the start of a road trip. Every fill-up and every '
-            'auto-logged drive keeps going into your normal log — and counts '
-            'toward the trip as well. Flip it off to end the trip and see how '
-            'it went.',
+            'Flip this on at the start of a road trip. Every fill-up keeps '
+            'going into your normal log — and counts toward the trip as well. '
+            'Note your odometer at each end and the trip can tell you the '
+            'miles and the MPG too. Flip it off to see how it went.',
             style: Fw.body,
           ),
           const SizedBox(height: 16),
@@ -98,18 +99,12 @@ class _TripModeCardState extends State<TripModeCard> {
   // ---- recording ----
 
   Widget _running(BuildContext context, TripLog trip) {
-    // Fold in the drive happening right now, so the tally is actually live.
+    // Distance can't be known until the trip ends and the odometer is read,
+    // so the live card shows only what is true right now: time and money.
     return ListenableBuilder(
-      listenable: DriveLogger.instance,
+      listenable: Store.instance,
       builder: (context, _) {
         final s = Store.instance.tripStatsFor(trip);
-        final logger = DriveLogger.instance;
-        final liveMiles = logger.logging ? logger.miles : 0.0;
-        final liveGallons = logger.logging ? logger.gallons : 0.0;
-
-        final miles = (s.miles ?? s.driveMiles) + liveMiles;
-        final gallons = s.gallonsBurned + liveGallons;
-        final mpg = gallons > 0.01 ? miles / gallons : null;
 
         return GlassCard(
           glow: Fw.mint,
@@ -150,15 +145,14 @@ class _TripModeCardState extends State<TripModeCard> {
               Row(
                 children: [
                   _live('Elapsed', duration(trip.elapsedHours), ''),
-                  _live('Distance',
-                      miles > 0.05 ? miles.toStringAsFixed(1) : '0', 'mi'),
+                  _live('Fuel spend', money(s.fuelSpend), ''),
                 ],
               ),
               const SizedBox(height: 18),
               Row(
                 children: [
-                  _live('Fuel spend', money(s.fuelSpend), ''),
-                  _live('MPG so far', mpg1(mpg), 'mpg'),
+                  _live('Pumped', num1(s.fillGallons), 'gal'),
+                  _live('Stops', '${s.fillCount}', ''),
                 ],
               ),
               const SizedBox(height: 16),
@@ -166,18 +160,12 @@ class _TripModeCardState extends State<TripModeCard> {
                 spacing: 7,
                 runSpacing: 7,
                 children: [
-                  FwPill(
-                      '${s.fillCount} fill-up${s.fillCount == 1 ? '' : 's'}',
-                      colour: Fw.amber,
-                      icon: Icons.local_gas_station),
-                  FwPill('${s.driveCount} drive${s.driveCount == 1 ? '' : 's'}',
-                      colour: Fw.sky, icon: Icons.navigation_outlined),
-                  if (logger.logging)
-                    const FwPill('Logging a drive now',
-                        colour: Fw.mint, icon: Icons.fiber_manual_record),
                   if (trip.startOdometer != null)
                     FwPill('From ${trip.startOdometer!.toStringAsFixed(0)} mi',
-                        colour: Fw.dim, icon: Icons.straighten),
+                        colour: Fw.dim, icon: Icons.straighten)
+                  else
+                    const FwPill('Start odometer not set',
+                        colour: Fw.amber, icon: Icons.straighten),
                 ],
               ),
               const SizedBox(height: 20),
@@ -234,8 +222,8 @@ class _TripModeCardState extends State<TripModeCard> {
     final ok = await fwConfirm(
       context,
       title: 'Discard this trip?',
-      body: 'The trip is thrown away. Your fill-ups and drives stay in the '
-          'normal log — they just stop belonging to a trip.',
+      body: 'The trip is thrown away. Your fill-ups stay in the normal log — '
+          'they just stop belonging to a trip.',
       confirm: 'Discard',
       cancel: 'Keep recording',
       destructive: true,
@@ -341,8 +329,8 @@ class _StartTripSheetState extends State<_StartTripSheet> {
           ]),
           const SizedBox(height: 18),
           Text(
-            'From now until you switch it off, every fill-up and every drive '
-            'lands in your normal log and counts toward this trip.',
+            'From now until you switch it off, every fill-up lands in your '
+            'normal log and counts toward this trip as well.',
             style: Fw.body,
           ),
           const SizedBox(height: 20),
@@ -361,12 +349,15 @@ class _StartTripSheetState extends State<_StartTripSheet> {
             controller: _odo,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             decoration: InputDecoration(
-              labelText: 'Odometer now (optional)',
+              labelText: 'Odometer now',
               suffixText: 'mi',
               prefixIcon: const Icon(Icons.straighten, size: 20),
+              helperMaxLines: 2,
               helperText: lastFill != null
-                  ? 'Last fill-up was at ${lastFill.toStringAsFixed(0)} mi'
-                  : 'Noting it at both ends gives exact trip miles',
+                  ? 'Trip miles and MPG come from this. Your last fill-up was '
+                      'at ${lastFill.toStringAsFixed(0)} mi.'
+                  : 'Trip miles and MPG come from this and the reading you '
+                      'take at the end.',
             ),
           ),
           const SizedBox(height: 24),
@@ -401,9 +392,6 @@ Future<void> endTripMode(BuildContext context) async {
 
   final odo = await fwSheet<_EndResult>(context, _EndTripSheet(trip: trip));
   if (odo == null || !context.mounted) return;
-
-  // A drive still in progress belongs to this trip — bank it before closing.
-  DriveLogger.instance.finalizeIfLogging();
 
   final finished = store.endTrip(endOdometer: odo.odometer);
   if (finished == null || !context.mounted) return;
@@ -557,7 +545,7 @@ class _TripSummary extends StatelessWidget {
                 ]),
                 const SizedBox(height: 22),
                 Row(children: [
-                  _hero('Trip MPG', mpg1(s.pumpMpg ?? s.driveMpg), 'mpg'),
+                  _hero('Trip MPG', mpg1(s.pumpMpg), 'mpg'),
                   _hero('Time out', duration(s.elapsedHours), ''),
                 ]),
               ],
@@ -568,41 +556,19 @@ class _TripSummary extends StatelessWidget {
             const SizedBox(height: 16),
             Text(
               'Nothing was logged during this trip. Trip mode counts the '
-              'fill-ups you enter and the drives the OBD dongle records.',
+              'fill-ups you enter while it is on, and measures distance from '
+              'the odometer readings you take at each end.',
               style: Fw.body,
-            ),
-          ],
-
-          if (s.driveMiles > 0.05) ...[
-            const SizedBox(height: 16),
-            GlassCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('City vs highway', style: Fw.title),
-                  const SizedBox(height: 16),
-                  SplitBar(
-                    a: s.cityMiles,
-                    b: s.highwayMiles,
-                    labelA: '${s.cityMiles.toStringAsFixed(0)} mi city'
-                        '${s.cityMpg == null ? '' : ' · ${mpg1(s.cityMpg)} mpg'}',
-                    labelB: '${s.highwayMiles.toStringAsFixed(0)} mi hwy'
-                        '${s.highwayMpg == null ? '' : ' · ${mpg1(s.highwayMpg)} mpg'}',
-                  ),
-                ],
-              ),
             ),
           ],
 
           ..._block(context, 'Distance', _distance(s)),
           ..._block(context, 'Fuel', _fuel(s)),
-          ..._block(context, 'Driving', _driving(s)),
 
           const SizedBox(height: 18),
           Text(
-            '${s.driveCount} drive${s.driveCount == 1 ? '' : 's'} and '
             '${s.fillCount} fill-up${s.fillCount == 1 ? '' : 's'} counted '
-            'toward this trip. All of them are still in your normal log.',
+            'toward this trip. Every one is still in your normal log.',
             style: Fw.small,
           ),
           const SizedBox(height: 22),
@@ -617,8 +583,8 @@ class _TripSummary extends StatelessWidget {
                 final ok = await fwConfirm(
                   context,
                   title: 'Delete this trip?',
-                  body: 'Removes "${trip.label}". The fill-ups and drives it '
-                      'counted stay in your normal log.',
+                  body: 'Removes "${trip.label}". The fill-ups it counted '
+                      'stay in your normal log.',
                   confirm: 'Delete',
                   destructive: true,
                 );
@@ -674,15 +640,11 @@ class _TripSummary extends StatelessWidget {
   }
 
   List<Widget> _distance(TripStats s) {
-    if (s.miles == null && s.drives.isEmpty) return const [];
+    if (s.miles == null && trip.startOdometer == null) return const [];
     return [
       if (s.miles != null)
         KV('Trip distance', '${s.miles!.toStringAsFixed(1)} mi',
-            caption: s.milesFromOdometer
-                ? 'from your odometer readings'
-                : 'added up from logged drives'),
-      if (s.milesFromOdometer && s.driveMiles > 0.05)
-        KV('Logged by OBD', '${s.driveMiles.toStringAsFixed(1)} mi'),
+            caption: 'from your odometer readings'),
       if (trip.startOdometer != null)
         KV(
             'Odometer',
@@ -694,43 +656,20 @@ class _TripSummary extends StatelessWidget {
   }
 
   List<Widget> _fuel(TripStats s) {
-    if (s.fills.isEmpty && s.gallonsBurned <= 0.01) return const [];
+    if (s.fills.isEmpty) return const [];
     return [
-      if (s.fills.isNotEmpty) ...[
-        KV('Pumped',
-            '${num1(s.fillGallons)} gal over ${s.fillCount} stop${s.fillCount == 1 ? '' : 's'}'),
-        KV('Spent', money(s.fuelSpend), valueColour: Fw.amber),
-        if (s.avgPricePerGallon != null)
-          KV('Average price', '${money(s.avgPricePerGallon!)}/gal'),
-        if (s.pumpMpg != null)
-          KV('Pump MPG', '${mpg1(s.pumpMpg)} mpg',
-              caption: 'trip miles ÷ gallons pumped'),
-        if (s.costPerMile != null)
-          KV('Fuel cost per mile', '${money(s.costPerMile!)}/mi'),
-      ],
-      if (s.gallonsBurned > 0.01) ...[
-        KV('Burned (OBD)', '${s.gallonsBurned.toStringAsFixed(2)} gal'),
-        if (s.driveMpg != null)
-          KV('Measured MPG', '${mpg1(s.driveMpg)} mpg'),
-      ],
-    ];
-  }
-
-  List<Widget> _driving(TripStats s) {
-    if (s.drives.isEmpty) return const [];
-    return [
-      KV('Drives', '${s.driveCount}'),
-      KV('Time moving', duration(s.movingHours)),
-      if (s.stoppedHours > 0.05) KV('Time stopped', duration(s.stoppedHours)),
-      if (s.avgMovingMph != null)
-        KV('Average speed', '${s.avgMovingMph!.toStringAsFixed(0)} mph'),
-      if (s.longestDriveMiles > 0.05)
-        KV('Longest leg', '${s.longestDriveMiles.toStringAsFixed(1)} mi'),
-      if (s.bestDriveMpg != null)
-        KV('Best leg', '${mpg1(s.bestDriveMpg)} mpg', valueColour: Fw.mint),
-      if (s.minBattery != null && s.maxBattery != null)
-        KV('Battery charge',
-            '${s.minBattery!.toStringAsFixed(0)}–${s.maxBattery!.toStringAsFixed(0)}%'),
+      KV('Pumped',
+          '${num1(s.fillGallons)} gal over ${s.fillCount} stop${s.fillCount == 1 ? '' : 's'}'),
+      KV('Spent', money(s.fuelSpend), valueColour: Fw.amber),
+      if (s.avgPricePerGallon != null)
+        KV('Average price', '${money(s.avgPricePerGallon!)}/gal'),
+      if (s.pumpMpg != null)
+        KV('Pump MPG', '${mpg1(s.pumpMpg)} mpg',
+            caption: 'trip miles ÷ gallons pumped'),
+      if (s.costPerMile != null)
+        KV('Fuel cost per mile', '${money(s.costPerMile!)}/mi'),
+      if (s.spendPerDay != null)
+        KV('Spend per day', '${money(s.spendPerDay!)}/day'),
     ];
   }
 }
@@ -765,7 +704,7 @@ class _TripLogTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = Store.instance.tripStatsFor(trip);
-    final mpg = s.pumpMpg ?? s.driveMpg;
+    final mpg = s.pumpMpg;
     return GlassCard(
       radius: 22,
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),

@@ -339,9 +339,10 @@ class _DashboardViewState extends State<DashboardView> {
     return out;
   }
 
-  static String _monthLabel(DateTime d) =>
-      const ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'][
-          d.month - 1];
+  static String _monthLabel(DateTime d) => const [
+        'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+        'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+      ][d.month - 1];
 
   // ---- fun fact -------------------------------------------------------------
 

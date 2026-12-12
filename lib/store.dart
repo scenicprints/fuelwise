@@ -16,7 +16,6 @@ class Store extends ChangeNotifier {
   final List<Vehicle> vehicles = [];
   final List<FillUp> fillups = [];
   final List<Trip> trips = [];
-  final List<Drive> drives = [];
   final List<TripLog> tripLogs = [];
   String? currentVehicleId;
 
@@ -44,7 +43,6 @@ class Store extends ChangeNotifier {
         'vehicles': vehicles.map((v) => v.toJson()).toList(),
         'fillups': fillups.map((f) => f.toJson()).toList(),
         'trips': trips.map((t) => t.toJson()).toList(),
-        'drives': drives.map((d) => d.toJson()).toList(),
         'tripLogs': tripLogs.map((t) => t.toJson()).toList(),
         'currentVehicleId': currentVehicleId,
         'activeTripId': activeTripId,
@@ -63,10 +61,6 @@ class Store extends ChangeNotifier {
       ..clear()
       ..addAll((data['trips'] as List? ?? const [])
           .map((e) => Trip.fromJson(e as Map<String, dynamic>)));
-    drives
-      ..clear()
-      ..addAll((data['drives'] as List? ?? const [])
-          .map((e) => Drive.fromJson(e as Map<String, dynamic>)));
     tripLogs
       ..clear()
       ..addAll((data['tripLogs'] as List? ?? const [])
@@ -150,7 +144,6 @@ class Store extends ChangeNotifier {
   void deleteVehicle(String id) {
     vehicles.removeWhere((v) => v.id == id);
     fillups.removeWhere((f) => f.vehicleId == id);
-    drives.removeWhere((d) => d.vehicleId == id);
     tripLogs.removeWhere((t) => t.vehicleId == id);
     if (activeTripId != null && !tripLogs.any((t) => t.id == activeTripId)) {
       activeTripId = null;
@@ -228,30 +221,6 @@ class Store extends ChangeNotifier {
     notifyListeners();
   }
 
-  // ---- drives (auto-logged from OBD) ----
-
-  List<Drive> drivesFor(String vehicleId) =>
-      drives.where((d) => d.vehicleId == vehicleId).toList()
-        ..sort((a, b) => b.start.compareTo(a.start));
-
-  List<Drive> get currentDrives => drivesFor(currentVehicleId!);
-
-  DriveStats driveStatsFor(String vehicleId) =>
-      computeDriveStats(drives.where((d) => d.vehicleId == vehicleId).toList());
-
-  void addDrive(Drive d) {
-    d.tripId ??= activeTripId;
-    drives.add(d);
-    _save();
-    notifyListeners();
-  }
-
-  void deleteDrive(String id) {
-    drives.removeWhere((d) => d.id == id);
-    _save();
-    notifyListeners();
-  }
-
   // ---- trip mode (recorded trips) ----
 
   TripLog? get activeTrip {
@@ -305,8 +274,8 @@ class Store extends ChangeNotifier {
     return t;
   }
 
-  /// Throw the running trip away. The fill-ups and drives it collected stay in
-  /// the normal log; they simply stop belonging to a trip.
+  /// Throw the running trip away. The fill-ups it collected stay in the
+  /// normal log; they simply stop belonging to a trip.
   void discardActiveTrip() {
     final t = activeTrip;
     if (t == null) return;
@@ -338,20 +307,13 @@ class Store extends ChangeNotifier {
     for (final f in fillups) {
       if (f.tripId == tripId) f.tripId = null;
     }
-    for (final d in drives) {
-      if (d.tripId == tripId) d.tripId = null;
-    }
   }
-
-  List<Drive> drivesForTrip(String tripId) =>
-      drives.where((d) => d.tripId == tripId).toList()
-        ..sort((a, b) => b.start.compareTo(a.start));
 
   List<FillUp> fillupsForTrip(String tripId) =>
       fillups.where((f) => f.tripId == tripId).toList()
         ..sort((a, b) => b.date.compareTo(a.date));
 
-  TripStats tripStatsFor(TripLog t) => computeTripStats(t, drives, fillups);
+  TripStats tripStatsFor(TripLog t) => computeTripStats(t, fillups);
 
   String newId() => _newId();
 
