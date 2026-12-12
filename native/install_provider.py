@@ -4,11 +4,12 @@
 has to be copied in afterwards. Kept as a committed script rather than inline
 YAML so it's readable, reviewable, and can be run by hand.
 
-Two jobs:
+Three jobs:
 
 1. The Upkeep ContentProvider (Kotlin source + its manifest entry).
 2. The app icon — the whole `android-res/` tree drawn by `tools/make_icon.py`,
    copied over the placeholder mipmaps Flutter generates.
+3. Pruning the permissions the app no longer uses.
 
     python3 native/install_provider.py android
 
@@ -28,6 +29,42 @@ PROVIDER = """        <provider
             android:exported="true"
             android:grantUriPermissions="false" />
 """
+
+
+# Dropped with the OBD dongle in 0.25.0. The workflow adds a fixed list of
+# permissions to the generated manifest; this takes back the ones nothing asks
+# for any more, so the app stops declaring Bluetooth and background location.
+DEAD_PERMISSIONS = (
+    "BLUETOOTH_SCAN",
+    "BLUETOOTH_CONNECT",
+    "ACCESS_BACKGROUND_LOCATION",
+    "FOREGROUND_SERVICE",
+    "FOREGROUND_SERVICE_LOCATION",
+)
+
+
+def prune_permissions(android: str) -> None:
+    manifest = os.path.join(android, MANIFEST)
+    with open(manifest, encoding="utf-8") as fh:
+        lines = fh.readlines()
+
+    kept, dropped = [], []
+    for line in lines:
+        name = "uses-permission" in line and next(
+            (p for p in DEAD_PERMISSIONS
+             if 'android.permission.%s"' % p in line),
+            None,
+        )
+        if name:
+            dropped.append(name)
+        else:
+            kept.append(line)
+
+    if not dropped:
+        return
+    with open(manifest, "w", encoding="utf-8") as fh:
+        fh.writelines(kept)
+    print("dropped unused permissions:", ", ".join(dropped))
 
 
 def install_icon(android: str, repo: str) -> None:
@@ -59,6 +96,7 @@ def main() -> int:
     repo = os.path.dirname(here)
 
     install_icon(android, repo)
+    prune_permissions(android)
 
     dest_dir = os.path.join(android, PACKAGE_DIR)
     os.makedirs(dest_dir, exist_ok=True)

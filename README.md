@@ -24,7 +24,9 @@ it produced, and half-true data is worse than none. The Drives tab, the live
 gauges and the whole BLE stack went with it. What it used to supply — trip
 distance and city/highway MPG — now comes from the odometer readings you take
 at each end of a trip, which is slower to enter and considerably harder to get
-wrong.
+wrong. The permissions it needed go too — `native/install_provider.py` strips
+Bluetooth, background location and the foreground-service entries back out of
+the generated manifest, so the app asks for nothing it doesn't use.
 
 ## How it's built
 
