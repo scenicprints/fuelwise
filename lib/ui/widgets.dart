@@ -908,7 +908,8 @@ class EmptyState extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Center(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(36, 24, 36, 120),
+          padding:
+              EdgeInsets.fromLTRB(36, 24, 36, 120 + Fw.bottomInset(context)),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -970,8 +971,7 @@ class FwNavBar extends StatelessWidget {
     // The whole system inset, not a fraction of it: with edge-to-edge on,
     // a three-button navigation bar is ~48dp and will happily draw over us.
     return Padding(
-      padding: EdgeInsets.fromLTRB(
-          14, 0, 14, 10 + MediaQuery.of(context).viewPadding.bottom),
+      padding: EdgeInsets.fromLTRB(14, 0, 14, 10 + Fw.bottomInset(context)),
       child: DecoratedBox(
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(26),
@@ -1069,10 +1069,16 @@ Future<T?> fwSheet<T>(BuildContext context, Widget child) {
     isScrollControlled: true,
     useSafeArea: true,
     backgroundColor: const Color(0xFF0B1219),
+    // `useSafeArea: true` wraps the sheet in SafeArea(bottom: false) — it
+    // guards the notch and leaves the bottom to us, which is exactly where
+    // a sheet's primary button lives. Pad it here so no sheet has to remember.
     builder: (context) => ConstrainedBox(
       constraints:
           BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.92),
-      child: child,
+      child: Padding(
+        padding: EdgeInsets.only(bottom: Fw.bottomInset(context)),
+        child: child,
+      ),
     ),
   );
 }

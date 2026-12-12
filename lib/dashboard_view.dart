@@ -45,7 +45,7 @@ class _DashboardViewState extends State<DashboardView> {
 
     var i = 0;
     return ListView(
-      padding: Fw.pagePad,
+      padding: Fw.pagePad(context),
       children: [
         if (trip != null)
           Stagger(index: i++, child: _TripStrip(trip: trip, onGo: widget.onGo)),

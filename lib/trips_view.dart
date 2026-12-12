@@ -81,7 +81,7 @@ class _TripsViewState extends State<TripsView> {
 
     var i = 0;
     return ListView(
-      padding: Fw.pagePad,
+      padding: Fw.pagePad(context),
       children: [
         Stagger(index: i++, child: const TripModeCard()),
         ...tripLogSection(context),

@@ -109,7 +109,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               Expanded(
                 child: ListView(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 36),
+                  padding: EdgeInsets.fromLTRB(
+                      16, 8, 16, 36 + Fw.bottomInset(context)),
                   children: [
                     _identity(context),
                     const SizedBox(height: 24),

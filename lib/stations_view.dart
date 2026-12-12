@@ -150,7 +150,7 @@ class _StationsViewState extends State<StationsView> {
     final logged = _aggregate(Store.instance.fillups);
     var i = 0;
     return ListView(
-      padding: Fw.pagePad,
+      padding: Fw.pagePad(context),
       children: [
         Stagger(index: i++, child: _liveCard(context)),
         const SectionHeader('Your stations',

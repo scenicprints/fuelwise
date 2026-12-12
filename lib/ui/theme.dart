@@ -39,7 +39,19 @@ class Fw {
   static const radius = 26.0;
   static const radiusSm = 16.0;
   static const gap = 14.0;
-  static const pagePad = EdgeInsets.fromLTRB(16, 8, 16, 132);
+  /// What the system is occupying at the bottom of the screen right now: the
+  /// gesture bar, or the three-button navigation bar, and zero while the
+  /// keyboard has taken that space over (unlike `viewPadding`, which keeps
+  /// reporting the bar that is now hidden behind the keyboard). Every bottom
+  /// edge in the app goes through this — it is the one number Android draws
+  /// over if you forget it.
+  static double bottomInset(BuildContext context) =>
+      MediaQuery.of(context).padding.bottom;
+
+  /// Page padding for a tab's scroll view: room for the floating nav bar, the
+  /// pump button that overlaps it, and the system bar underneath them both.
+  static EdgeInsets pagePad(BuildContext context) =>
+      EdgeInsets.fromLTRB(16, 8, 16, 116 + bottomInset(context));
 
   // ---- motion ----
   static const fast = Duration(milliseconds: 220);

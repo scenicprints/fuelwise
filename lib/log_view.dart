@@ -59,7 +59,7 @@ class LogView extends StatelessWidget {
       }
     });
 
-    return ListView(padding: Fw.pagePad, children: children);
+    return ListView(padding: Fw.pagePad(context), children: children);
   }
 
   static String _monthKey(DateTime d) {
